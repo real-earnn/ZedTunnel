@@ -83,6 +83,7 @@ fun BentoServerRow(
     shape: Shape,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    showMenu: Boolean = true,
     menu: @Composable ColumnScope.(close: () -> Unit) -> Unit,
 ) {
     val c = Bento.colors
@@ -138,21 +139,23 @@ fun BentoServerRow(
             Spacer(Modifier.width(6.dp))
             Icon(painterResource(Res.drawable.ic_check), contentDescription = stringResource(Res.string.config_active), tint = c.ink, modifier = Modifier.size(22.dp))
         }
-        Box {
-            BentoIconButton(
-                Res.drawable.ic_more_vert,
-                stringResource(Res.string.servers_actions),
-                { menuOpen = true },
-                container = Color.Transparent,
-                content = c.muted,
-                size = 44.dp,
-            )
-            DropdownMenu(
-                expanded = menuOpen,
-                onDismissRequest = { menuOpen = false },
-                shape = MaterialTheme.shapes.largeIncreased,
-            ) {
-                menu { menuOpen = false }
+        if (showMenu) {
+            Box {
+                BentoIconButton(
+                    Res.drawable.ic_more_vert,
+                    stringResource(Res.string.servers_actions),
+                    { menuOpen = true },
+                    container = Color.Transparent,
+                    content = c.muted,
+                    size = 44.dp,
+                )
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    shape = MaterialTheme.shapes.largeIncreased,
+                ) {
+                    menu { menuOpen = false }
+                }
             }
         }
     }

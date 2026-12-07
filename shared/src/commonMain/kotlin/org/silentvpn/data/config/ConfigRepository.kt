@@ -7,6 +7,7 @@ import org.silentvpn.platform.KeyValueStore
 import org.silentvpn.platform.currentTimeMillis
 import org.silentvpn.platform.HttpTextResponse
 import org.silentvpn.platform.httpGetResponse
+import org.silentvpn.platform.httpJson
 import org.silentvpn.platform.newId
 import org.silentvpn.crypto.ZsxCrypto
 import org.silentvpn.crypto.ZsxExpiredException
@@ -1342,17 +1343,17 @@ class ConfigRepository(private val store: KeyValueStore) {
     }
 
     // ---- Silent VPN online server list -----------------------------------
-    // Fetches servers/servers.json from the repo (falls back to the copy
+    // Fetches the public list from the Silent Hosting publish backend
+    // (falls back to servers/servers.json on GitHub, then to the copy
     // bundled in composeResources) and mirrors it into the profile list.
     // Profiles from the list carry subscriptionId = SilentServers.SUBSCRIPTION_ID
     // so a later sync can update or remove them. Silent: no UI, no toasts.
     suspend fun syncSilentServers(url: String = SilentServers.URL): Result<Int> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val body = runCatching { fetch(url).body }
-                    .getOrNull()?.takeIf { it.isNotBlank() }
-                    ?: bundledSilentServersJson()
-                val list = json.decodeFromString<SilentServerList>(body)
+                val list = listOf(url, SilentServers.GITHUB_URL).firstNotNullOfOrNull { u ->
+                    runCatching { json.decodeFromString<SilentServerList>(fetch(u).body) }.getOrNull()
+                } ?: json.decodeFromString<SilentServerList>(bundledSilentServersJson())
                 var changed = 0
                 val wantedNames = list.servers.map { it.name }.toSet()
                 for (entry in list.servers) {
@@ -1393,6 +1394,55 @@ class ConfigRepository(private val store: KeyValueStore) {
                 }
                 persistProfiles()
                 changed
+            }
+        }
+
+    /**
+     * Build the publishable online-list entry for a locally created profile,
+     * or null when the profile cannot be published (no shareable form, e.g.
+     * Tor / sealed / managed-tunnel profiles). SSH profiles publish as a
+     * full "ssh" entry (payload + SNI preserved); everything else with a
+     * share link publishes as a "link" entry.
+     */
+    fun publishEntryOf(profile: VpnProfile): SilentServerEntry? {
+        val id = profile.name.lowercase()
+            .map { if (it.isLetterOrDigit()) it else '-' }
+            .joinToString("").trim('-')
+            .takeIf { it.isNotBlank() } ?: "server"
+        profile.sshSettings()?.let { ssh ->
+            return SilentServerEntry(id = id, name = profile.name, type = "ssh", ssh = ssh)
+        }
+        val link = runCatching { shareLinkOf(profile) }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: return null
+        return SilentServerEntry(id = id, name = profile.name, type = "link", link = link)
+    }
+
+    /**
+     * Publish one config to the Silent Hosting backend (POST /publish).
+     * Returns the stored entry id on success. On failure the Result carries
+     * the backend's error message (or the HTTP status) — never a fake success.
+     * Testing phase: the backend takes no auth; anyone who knows the
+     * endpoint can publish (moderation/abuse protection is a later upgrade).
+     */
+    suspend fun publishServer(entry: SilentServerEntry): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val body = json.encodeToString(entry)
+                val res = httpJson(
+                    "POST",
+                    SilentServers.PUBLISH_URL,
+                    mapOf("Content-Type" to "application/json", "User-Agent" to DEFAULT_UA),
+                    body,
+                )
+                if (res.code !in 200..299) {
+                    val msg = runCatching {
+                        json.decodeFromString<Map<String, String>>(res.body)["error"]
+                    }.getOrNull()?.takeIf { it.isNotBlank() }
+                    throw IllegalStateException(msg ?: "HTTP ${res.code}")
+                }
+                runCatching {
+                    json.decodeFromString<Map<String, String>>(res.body)["id"]
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: entry.id
             }
         }
 

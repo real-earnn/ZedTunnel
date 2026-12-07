@@ -317,6 +317,12 @@
     <string name="tray_missing_gnome">On GNOME, the AppIndicator extension adds the tray icon.</string>
     <string name="group_all">All</string>
     <string name="group_manual">Manual</string>
+    <string name="group_custom">Custom</string>
+    <string name="servers_reload">Reload server list</string>
+    <string name="silent_servers_uptodate">Server list is up to date</string>
+    <string name="publish_title">Publish</string>
+    <string name="publish_done">Published %1$s — it now appears in All servers</string>
+    <string name="publish_failed">Publish failed: %1$s</string>
 
     <string name="about_version">Version %1$s</string>
     <string name="about_built_on">Built on the Xray core, with Psiphon, Tor, Snowflake, obfs4, Conjure, DNSTT, VayDNS, MasterDNS, AmneziaWG, OpenConnect and IKEv2.</string>

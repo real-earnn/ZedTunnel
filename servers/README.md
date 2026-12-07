@@ -1,13 +1,26 @@
 # Silent VPN — online server list
 
-The app loads its server list from this file at launch, so servers can be
-added, changed or removed without rebuilding the app:
+The app loads its server list from the Silent Hosting publish backend
+(project "Silent VPN", id 724) at launch, so servers can be added, changed
+or removed without rebuilding the app:
 
-**URL:** `https://raw.githubusercontent.com/real-earnn/ZedTunnel/main/servers/servers.json`
+**URL:** `https://silent-vpn-724.silenthost.site/servers`
 
-If the phone is offline (or the fetch fails), the app falls back to the
+**Publish:** users publish their own configs from the app's Custom tab
+(three-dot menu → Publish), which POSTs the entry to
+`https://silent-vpn-724.silenthost.site/publish`. Published entries appear
+in every user's All list on the next sync (or via the reload icon).
+
+If the backend is unreachable the app falls back to this file in the repo:
+
+**Fallback URL:** `https://raw.githubusercontent.com/real-earnn/ZedTunnel/main/servers/servers.json`
+
+If the phone is offline (or both fetches fail), the app falls back to the
 bundled copy at `shared/src/commonMain/composeResources/files/servers/servers.json`.
-Keep both copies identical when you edit the list.
+Keep all copies identical when you edit the list.
+
+Testing phase: publishing takes no auth — anyone who knows the endpoint
+can publish. Abuse protection / moderation is a later upgrade.
 
 ## Format
 

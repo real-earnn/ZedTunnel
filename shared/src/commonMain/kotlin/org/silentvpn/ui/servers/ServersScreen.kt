@@ -318,7 +318,6 @@ fun ServersScreen(
     var showManual by remember { mutableStateOf(false) }
 
     var fanOpen by remember { mutableStateOf(false) }
-    var showSubs by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<VpnProfile?>(null) }
     var deleteTarget by remember { mutableStateOf<VpnProfile?>(null) }
     var updating by remember { mutableStateOf(false) }
@@ -371,59 +370,74 @@ fun ServersScreen(
         }
     }
 
+    // All / Custom tabs. 0 = All (every server: online list + local +
+    // subscription imports), 1 = Custom (only configs created on this
+    // device, i.e. subscriptionId empty). Subscription groups are gone
+    // from the UI; the underlying subscription data still loads and shows
+    // in All.
     val activeGroupIndex: () -> Int = {
-        val active = when {
-            activeId != null && AutoSelectIds.isAuto(activeId) ->
-                runCatching { AutoSelectIds.subscriptionOf(activeId!!) }.getOrNull().orEmpty()
-            else -> profiles.firstOrNull { it.id == activeId }?.subscriptionId.orEmpty()
-        }
+        val subId = profiles.firstOrNull { it.id == activeId }?.subscriptionId
         when {
-            active.isEmpty() -> if (showAllGroup) 0 else 1
-            else -> subscriptions.indexOfFirst { it.id == active }.takeIf { it >= 0 }?.plus(2)
-                ?: if (showAllGroup) 0 else 1
+            activeId != null && AutoSelectIds.isAuto(activeId) -> 0
+            activeId == null -> 0
+            subId.isNullOrEmpty() -> 1
+            else -> 0
         }
     }
 
     var groupIndex by rememberSaveable { mutableIntStateOf(activeGroupIndex()) }
-    var updatingSubId by remember { mutableStateOf<String?>(null) }
-    val openSubscription = subscriptions.getOrNull(groupIndex - 2)
-    var openSubscriptionId by remember { mutableStateOf(openSubscription?.id) }
-    LaunchedEffect(groupIndex) { openSubscriptionId = subscriptions.getOrNull(groupIndex - 2)?.id }
-    LaunchedEffect(subscriptions) {
-        val id = openSubscriptionId ?: return@LaunchedEffect
-        val index = subscriptions.indexOfFirst { it.id == id }
-        if (index >= 0 && index + 2 != groupIndex) groupIndex = index + 2
-    }
 
-    fun updateSubscription(sub: org.silentvpn.domain.config.Subscription) {
-        if (updatingSubId != null) return
-        updatingSubId = sub.id
+    // Reload the online server list (backend -> GitHub -> bundled fallback).
+    var syncingSilent by remember { mutableStateOf(false) }
+    fun reloadSilentServers() {
+        if (syncingSilent) return
+        syncingSilent = true
         scope.launch {
-            repository.updateSubscription(sub.id)
-                .onSuccess { platform.toast(getString(Res.string.servers_imported, it)) }
-                .onFailure { platform.toast(getString(Res.string.subs_failed)) }
-            updatingSubId = null
+            repository.syncSilentServers()
+                .onSuccess { n ->
+                    platform.toast(
+                        if (n > 0) getString(Res.string.servers_imported, n)
+                        else getString(Res.string.silent_servers_uptodate),
+                    )
+                }
+                .onFailure { e -> platform.toast(e.message ?: getString(Res.string.subs_failed)) }
+            syncingSilent = false
         }
     }
 
-    androidx.compose.runtime.LaunchedEffect(activeId, subscriptions.size, showAllGroup) {
+    // Publish one locally created config to the Silent Hosting backend.
+    // On success the list is re-synced so the entry shows up in All.
+    var publishingId by remember { mutableStateOf<String?>(null) }
+    fun publishProfile(entry: org.silentvpn.domain.config.SilentServerEntry, profileId: String) {
+        if (publishingId != null) return
+        publishingId = profileId
+        scope.launch {
+            repository.publishServer(entry)
+                .onSuccess {
+                    platform.toast(getString(Res.string.publish_done, entry.name))
+                    runCatching { repository.syncSilentServers() }
+                }
+                .onFailure { e ->
+                    platform.toast(getString(Res.string.publish_failed, e.message ?: ""))
+                }
+            publishingId = null
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(activeId) {
         groupIndex = activeGroupIndex()
     }
 
-    val shown = when {
-        subscriptions.isEmpty() || groupIndex == 0 -> servers
-        groupIndex == 1 -> servers.filter { it.subscriptionId.isEmpty() }
-        else -> subscriptions.getOrNull(groupIndex - 2)?.let { sub ->
-            servers.filter { it.subscriptionId == sub.id }
-        } ?: servers
+    val shown = when (groupIndex) {
+        1 -> servers.filter { it.subscriptionId.isEmpty() }
+        else -> servers
     }
 
     val headerCount = shown.size
 
-    val autoScope: String? = when {
-        subscriptions.isEmpty() || groupIndex == 0 -> null
-        groupIndex == 1 -> ""
-        else -> subscriptions.getOrNull(groupIndex - 2)?.id
+    val autoScope: String? = when (groupIndex) {
+        1 -> ""
+        else -> null
     }
     val autoId = AutoSelectIds.of(autoScope)
     val autoMembers = remember(profiles, autoScope) { repository.autoSelectMembers(autoScope) }
@@ -431,8 +445,7 @@ fun ServersScreen(
     val autoLive = autoSession?.takeIf { it.profileId == autoId }
     val autoLabel = when (autoScope) {
         null -> stringResource(Res.string.auto_group_all)
-        "" -> stringResource(Res.string.group_manual)
-        else -> subscriptions.firstOrNull { it.id == autoScope }?.name.orEmpty()
+        else -> stringResource(Res.string.group_custom)
     }
 
     var selecting by remember { mutableStateOf(false) }
@@ -644,6 +657,19 @@ fun ServersScreen(
                         }
                     }
                     Box {
+                        if (syncingSilent) {
+                            Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            }
+                        } else {
+                            org.silentvpn.ui.bento.BentoIconButton(
+                                Res.drawable.ic_sync,
+                                stringResource(Res.string.servers_reload),
+                                { reloadSilentServers() },
+                            )
+                        }
+                    }
+                    Box {
                         org.silentvpn.ui.bento.BentoIconButton(
                             Res.drawable.ic_more_vert,
                             stringResource(Res.string.servers_actions),
@@ -719,34 +745,22 @@ fun ServersScreen(
                     }
                 }
 
-                if (openSubscription != null) {
-                    if (updatingSubId == openSubscription.id) {
-                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        }
-                    } else {
-                        IconButton(onClick = { updateSubscription(openSubscription) }, enabled = updatingSubId == null) {
-                            Icon(
-                                painterResource(Res.drawable.ic_sync),
-                                contentDescription = stringResource(Res.string.subs_update),
-                            )
-                        }
+                if (syncingSilent) {
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     }
                 } else {
-                    IconButton(onClick = { showRealDelayNote = true }) {
+                    IconButton(onClick = { reloadSilentServers() }) {
                         Icon(
-                            painterResource(Res.drawable.ic_info),
-                            contentDescription = stringResource(Res.string.real_delay_note_title),
+                            painterResource(Res.drawable.ic_sync),
+                            contentDescription = stringResource(Res.string.servers_reload),
                         )
                     }
                 }
-                IconButton(
-                    onClick = { showSubs = true },
-                    modifier = Modifier.tourTarget(TourTargets.SERVERS_SUBS),
-                ) {
+                IconButton(onClick = { showRealDelayNote = true }) {
                     Icon(
-                        painterResource(Res.drawable.ic_add_link),
-                        contentDescription = stringResource(Res.string.subs_title),
+                        painterResource(Res.drawable.ic_info),
+                        contentDescription = stringResource(Res.string.real_delay_note_title),
                     )
                 }
                 Box {
@@ -789,94 +803,25 @@ fun ServersScreen(
                 }
             }
 
-            if (subscriptions.isEmpty() && bento) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    org.silentvpn.ui.bento.BentoChip(
-                        label = stringResource(Res.string.subs_title),
-                        selected = false,
-                        onClick = { showSubs = true },
-                        modifier = Modifier.tourTarget(TourTargets.SERVERS_SUBS),
-                    )
-                }
-            }
-            if (subscriptions.isNotEmpty()) {
-                val counts = remember(servers) { servers.groupingBy { it.subscriptionId }.eachCount() }
-
-                LaunchedEffect(showAllGroup) { if (!showAllGroup && groupIndex == 0) groupIndex = 1 }
-
-                val groupRow = androidx.compose.foundation.lazy.rememberLazyListState()
-                androidx.compose.foundation.lazy.LazyRow(
-                    state = groupRow,
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth().tourTarget(TourTargets.SERVERS_GROUPS)
-                        .mouseDragScroll(groupRow)
-                        .mouseWheelScroll(groupRow),
-                ) {
-                    if (showAllGroup) {
-                        item(key = "group-all") {
-                            GroupTab(
-                                label = stringResource(Res.string.group_all),
-                                count = servers.size,
-                                selected = groupIndex == 0,
-                                onClick = { groupIndex = 0 },
-                            )
-                        }
-                    }
-                    item(key = "group-manual") {
-                        GroupTab(
-                            label = stringResource(Res.string.group_manual),
-                            count = counts[""] ?: 0,
-                            selected = groupIndex == 1,
-                            onClick = { groupIndex = 1 },
-                        )
-                    }
-                    if (bento) {
-                        item(key = "group-subs") {
-                            org.silentvpn.ui.bento.BentoChip(
-                                label = stringResource(Res.string.subs_title),
-                                selected = false,
-                                onClick = { showSubs = true },
-                                modifier = Modifier.tourTarget(TourTargets.SERVERS_SUBS),
-                            )
-                        }
-                    }
-                    itemsIndexed(subscriptions, key = { _, sub -> sub.id }) { index, sub ->
-                        var menuOpen by remember { mutableStateOf(false) }
-                        Box {
-                            GroupTab(
-                                label = sub.name,
-                                count = counts[sub.id] ?: 0,
-                                selected = groupIndex == index + 2,
-                                onClick = { groupIndex = index + 2 },
-                                onMenu = { menuOpen = true },
-                            )
-                            DropdownMenu(
-                                expanded = menuOpen,
-                                onDismissRequest = { menuOpen = false },
-                                shape = MaterialTheme.shapes.largeIncreased,
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(Res.string.subs_update)) },
-                                    leadingIcon = { Icon(painterResource(Res.drawable.ic_sync), null) },
-                                    enabled = updatingSubId == null,
-                                    onClick = {
-                                        menuOpen = false
-                                        updateSubscription(sub)
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(Res.string.subs_title)) },
-                                    leadingIcon = { Icon(painterResource(Res.drawable.ic_edit), null) },
-                                    onClick = {
-                                        menuOpen = false
-                                        showSubs = true
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
+            // All / Custom tabs — always visible. All shows every server
+            // (online list + local + subscription imports); Custom shows
+            // only the configs created on this device.
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GroupTab(
+                    label = stringResource(Res.string.group_all),
+                    count = servers.size,
+                    selected = groupIndex == 0,
+                    onClick = { groupIndex = 0 },
+                )
+                GroupTab(
+                    label = stringResource(Res.string.group_custom),
+                    count = servers.count { it.subscriptionId.isEmpty() },
+                    selected = groupIndex == 1,
+                    onClick = { groupIndex = 1 },
+                )
             }
 
             androidx.compose.animation.AnimatedVisibility(visible = selecting) {
@@ -940,26 +885,21 @@ fun ServersScreen(
 
             val swipeLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
             val swipeThreshold = with(LocalDensity.current) { 64.dp.toPx() }
-            val groupSwipe = if (subscriptions.isEmpty()) {
-                Modifier
-            } else {
-                Modifier.pointerInput(subscriptions.size, showAllGroup, swipeLtr) {
-                    var travelled = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { _: androidx.compose.ui.geometry.Offset -> travelled = 0f },
-                        onDragEnd = {
-                            val lowest = if (showAllGroup) 0 else 1
-                            val highest = subscriptions.size + 1
-                            val forward = if (swipeLtr) travelled <= -swipeThreshold else travelled >= swipeThreshold
-                            val back = if (swipeLtr) travelled >= swipeThreshold else travelled <= -swipeThreshold
-                            when {
-                                forward -> groupIndex = (groupIndex + 1).coerceAtMost(highest)
-                                back -> groupIndex = (groupIndex - 1).coerceAtLeast(lowest)
-                            }
-                        },
-                    ) { _: androidx.compose.ui.input.pointer.PointerInputChange, delta: Float ->
-                        travelled += delta
-                    }
+            // Swipe sideways to switch between the All / Custom tabs.
+            val groupSwipe = Modifier.pointerInput(swipeLtr) {
+                var travelled = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { _: androidx.compose.ui.geometry.Offset -> travelled = 0f },
+                    onDragEnd = {
+                        val forward = if (swipeLtr) travelled <= -swipeThreshold else travelled >= swipeThreshold
+                        val back = if (swipeLtr) travelled >= swipeThreshold else travelled <= -swipeThreshold
+                        when {
+                            forward -> groupIndex = (groupIndex + 1).coerceAtMost(1)
+                            back -> groupIndex = (groupIndex - 1).coerceAtLeast(0)
+                        }
+                    },
+                ) { _: androidx.compose.ui.input.pointer.PointerInputChange, delta: Float ->
+                    travelled += delta
                 }
             }
 
@@ -1021,6 +961,16 @@ fun ServersScreen(
                         if (confirmRemove) deleteTarget = profile else repository.remove(profile.id)
                     }
                     val subscriptionName = subscriptions.firstOrNull { it.id == profile.subscriptionId }?.name
+                    // Three-dot menu only on the Custom tab. Publish is
+                    // offered only for locally created configs whose
+                    // profile can be turned into a publishable entry.
+                    val showMenu = groupIndex == 1
+                    val publishEntry = if (profile.subscriptionId.isEmpty()) {
+                        repository.publishEntryOf(profile)
+                    } else null
+                    val onPublish: (() -> Unit)? = publishEntry?.let { entry ->
+                        { publishProfile(entry, profile.id) }
+                    }
                     if (bento) {
                         val typeLabel = if (profile.isCustom) stringResource(Res.string.servers_custom_config) else profile.transportLabel
                         org.silentvpn.ui.bento.BentoServerRow(
@@ -1041,6 +991,7 @@ fun ServersScreen(
                             else org.silentvpn.ui.bento.BentoShapes.row(position, count),
                             onClick = onCardClick,
                             modifier = if (twoColumns) Modifier.fillMaxHeight() else Modifier,
+                            showMenu = showMenu,
                         ) { close ->
                             ServerMenuItems(
                                 profile = profile,
@@ -1053,6 +1004,7 @@ fun ServersScreen(
                                 onPingTcp = onPingTcp,
                                 onPingReal = onPingReal,
                                 onDelete = onDelete,
+                                onPublish = onPublish,
                                 close = close,
                             )
                         }
@@ -1075,6 +1027,8 @@ fun ServersScreen(
                             onPingTcp = onPingTcp,
                             onPingReal = onPingReal,
                             onDelete = onDelete,
+                            onPublish = onPublish,
+                            showMenu = showMenu,
                         )
                     }
                 }
@@ -1099,20 +1053,6 @@ fun ServersScreen(
                         horizontalArrangement = Arrangement.spacedBy(if (bento) 8.dp else personalization.density.gapDp.dp),
                         verticalArrangement = Arrangement.spacedBy(if (bento && !twoColumns) 2.dp else if (bento) 8.dp else personalization.density.gapDp.dp),
                     ) {
-                        if (bento && openSubscription != null) {
-                            item(key = "provider-${openSubscription.id}", span = { GridItemSpan(maxLineSpan) }) {
-                                org.silentvpn.ui.bento.BentoProviderCard(
-                                    sub = openSubscription,
-                                    serverCount = shown.size,
-                                    updatedAgo = org.silentvpn.ui.bento.bentoUpdatedAgo(openSubscription.lastUpdated),
-                                    updating = updatingSubId == openSubscription.id,
-                                    onUpdate = { updateSubscription(openSubscription) },
-                                    onManage = { showSubs = true },
-                                    onOpenUrl = { platform.openUri(it) },
-                                    modifier = Modifier.padding(bottom = 8.dp),
-                                )
-                            }
-                        }
                         if (autoMembers.size >= 2) {
                             item(key = "auto-select", span = { GridItemSpan(maxLineSpan) }) {
                                 AutoSelectCard(
@@ -1350,7 +1290,6 @@ fun ServersScreen(
             onSniSpoof = { openForm { showSniSpoof = true } },
             onProxyChain = { openForm { showProxyChain = true } },
             onCrossChain = { openForm { showCrossChain = true } },
-            onSubscription = { openForm { showSubs = true } },
         )
     }
 
@@ -1483,13 +1422,6 @@ fun ServersScreen(
                 repository.addPsiphon(settings, name)
                 onServerActivated()
             },
-        )
-    }
-
-    if (showSubs) {
-        SubscriptionsSheet(
-            repository = repository,
-            onDismiss = { showSubs = false },
         )
     }
 
@@ -2020,6 +1952,8 @@ private fun ServerCard(
     onPingTcp: () -> Unit,
     onPingReal: () -> Unit,
     onDelete: () -> Unit,
+    onPublish: (() -> Unit)? = null,
+    showMenu: Boolean = true,
     personalization: Personalization = Personalization.Default,
     modifier: Modifier = Modifier,
 ) {
@@ -2121,31 +2055,34 @@ private fun ServerCard(
                     modifier = Modifier.size(20.dp),
                 )
             }
-            Box {
-                IconButton(onClick = { menuOpen = true }) {
-                    Icon(
-                        painterResource(Res.drawable.ic_more_vert),
-                        contentDescription = stringResource(Res.string.servers_actions),
-                    )
-                }
-                DropdownMenu(
-                    expanded = menuOpen,
-                    onDismissRequest = { menuOpen = false },
-                    shape = MaterialTheme.shapes.largeIncreased,
-                ) {
-                    ServerMenuItems(
-                        profile = profile,
-                        shareLink = shareLink,
-                        onShare = onShare,
-                        onShareQr = onShareQr,
-                        onEdit = onEdit,
-                        onRename = onRename,
-                        onMoveGroup = onMoveGroup,
-                        onPingTcp = onPingTcp,
-                        onPingReal = onPingReal,
-                        onDelete = onDelete,
-                        close = { menuOpen = false },
-                    )
+            if (showMenu) {
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(
+                            painterResource(Res.drawable.ic_more_vert),
+                            contentDescription = stringResource(Res.string.servers_actions),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                        shape = MaterialTheme.shapes.largeIncreased,
+                    ) {
+                        ServerMenuItems(
+                            profile = profile,
+                            shareLink = shareLink,
+                            onShare = onShare,
+                            onShareQr = onShareQr,
+                            onEdit = onEdit,
+                            onRename = onRename,
+                            onMoveGroup = onMoveGroup,
+                            onPingTcp = onPingTcp,
+                            onPingReal = onPingReal,
+                            onDelete = onDelete,
+                            onPublish = onPublish,
+                            close = { menuOpen = false },
+                        )
+                    }
                 }
             }
         }
@@ -2222,7 +2159,6 @@ private fun AddServerSheet(
     onSniSpoof: () -> Unit,
     onProxyChain: () -> Unit,
     onCrossChain: () -> Unit,
-    onSubscription: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -2507,8 +2443,18 @@ private fun androidx.compose.foundation.layout.ColumnScope.ServerMenuItems(
     onPingTcp: () -> Unit,
     onPingReal: () -> Unit,
     onDelete: () -> Unit,
+    onPublish: (() -> Unit)? = null,
     close: () -> Unit,
 ) {
+    // Publish (Custom tab only): upload this locally created config to
+    // the Silent Hosting backend so every Silent VPN user sees it in All.
+    onPublish?.let { publish ->
+        DropdownMenuItem(
+            text = { Text(stringResource(Res.string.publish_title)) },
+            leadingIcon = { Icon(painterResource(Res.drawable.ic_upload), null) },
+            onClick = { close(); publish() },
+        )
+    }
     DropdownMenuItem(
         text = { Text(stringResource(Res.string.action_share)) },
         leadingIcon = { Icon(painterResource(Res.drawable.ic_ios_share), null) },
