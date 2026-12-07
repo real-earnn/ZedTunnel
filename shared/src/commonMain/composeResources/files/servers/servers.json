@@ -21,6 +21,12 @@
         "username": "user"
       },
       "type": "ssh"
+    },
+    {
+      "id": "vless-sample",
+      "name": "VLESS Sample (SNI)",
+      "type": "link",
+      "link": "vless://00000000-0000-0000-0000-000000000000@vless.example.invalid:443?encryption=none&security=tls&sni=bug-host.example.invalid&type=tcp#VLESS%20Sample"
     }
   ],
   "version": 1

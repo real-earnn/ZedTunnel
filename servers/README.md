@@ -57,6 +57,17 @@ Keep both copies identical when you edit the list.
 `link` is a `vmess://`, `vless://`, `trojan://`, `ss://`, `ssh://` or
 `silentvpn://` link. The app imports it exactly like a pasted link.
 
+For V2Ray (Xray) servers the TLS **SNI** goes in the link itself — that is
+where the bug host goes, e.g.:
+
+```
+vless://<uuid>@<host>:443?encryption=none&security=tls&sni=<bug-host>&type=tcp#Name
+```
+
+The same SNI field is also in the in-app "Add manually" form (VLESS / VMess /
+Trojan / Shadowsocks) — open a server, tap the add button, choose "Add
+manually", pick the protocol, and put the bug host in the SNI field.
+
 ## Behaviour
 
 - On every app launch the list is fetched in the background (silent, no

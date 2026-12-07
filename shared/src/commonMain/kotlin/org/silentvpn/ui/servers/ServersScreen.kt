@@ -2256,8 +2256,12 @@ private fun AddServerSheet(
             Option(Res.drawable.ic_add_link, Res.string.servers_add_scan_image, onScanQrImage)
             OptionGroup(Res.string.add_group_tunnels)
             Option(Res.drawable.ic_speed, Res.string.ssh_add_title, onSsh)
-
+            OptionGroup(Res.string.add_group_dns)
+            Option(Res.drawable.ic_dns, Res.string.dns_tunnel_add_title, onDnsTunnel)
+            Option(Res.drawable.ic_public, Res.string.master_dns_add_title, onMasterDns)
             OptionGroup(Res.string.add_group_vpn)
+            Option(Res.drawable.ic_edit, Res.string.servers_add_manual, onManual)
+            Option(Res.drawable.ic_tune, Res.string.custom_json_title, onCustom)
             Option(Res.drawable.ic_lock, Res.string.openconnect_add_title, onOpenConnect)
         }
     }

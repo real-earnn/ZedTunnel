@@ -92,7 +92,7 @@ jobs:
           mkdir -p dist
           cp "$src" "dist/SilentVPN-$V-arm64-v8a-debug.apk"
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$BT/aapt2" dump badging "dist/ZedTunnel-$V-arm64-v8a-debug.apk" | grep -E "package: name=|native-code:"
+          "$BT/aapt2" dump badging "dist/SilentVPN-$V-arm64-v8a-debug.apk" | grep -E "package: name=|native-code:"
           ( cd dist && sha256sum SilentVPN-*.apk > SHA256SUMS-debug.txt )
           ls -l dist
 

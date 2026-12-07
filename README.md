@@ -45,10 +45,13 @@ by this fork and are not built or tested here.
 
 ## What's hidden or removed
 
-Removed from the UI (the add-server menu, tabs and settings): Xray/VLESS/VMess/Trojan/Shadowsocks/
-Hysteria, WireGuard/AmneziaWG, Tor, Psiphon, IKEv2, DNS tunnels (DNSTT/VayDNS/MasterDNS), SNI spoof,
-subscriptions, the config vault, the server map, the AI assistant, easter eggs, and the
-support/update/rate/about screens.
+Removed from the UI (the add-server menu, tabs and settings): WireGuard/AmneziaWG, Tor, Psiphon,
+IKEv2, SNI spoof, subscriptions, the config vault, the server map, the AI assistant, easter eggs,
+and the support/update/rate/about screens.
+
+Back in the UI since the Silent VPN rebrand: Xray/VLESS/VMess/Trojan/Shadowsocks/Hysteria
+("Add manually" in the add-server menu, with an SNI field for the bug host), custom Xray/JSON
+configs, and DNS tunnels (DNSTT/VayDNS/MasterDNS).
 
 Most of this is a UI change, not a binary one — the shared multi-protocol engine
 ([ZedSecure-Cores](https://github.com/CluvexStudio/ZedSecure-Cores)) is still compiled into the app
@@ -58,7 +61,7 @@ GeoIP data are left out of the Android build, which is roughly 24 MB off the APK
 
 ## Building
 
-Package ID: `com.shifat.zedtunnel`. Signing key and CI are set up as a private GitHub Actions
+Package ID: `com.silentvpn.org`. Signing key and CI are set up as a private GitHub Actions
 workflow in this repository (`android-release.yml`); there is no public release channel.
 
 ```sh
