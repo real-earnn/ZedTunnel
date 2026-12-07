@@ -17,18 +17,18 @@ val keystoreProperties = Properties().apply {
 val hasReleaseKeystore = keystorePropertiesFile.exists()
 
 android {
-    namespace = "dev.cluvex.zedsecure"
+    namespace = "org.silentvpn"
 
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.shifat.zedtunnel"
+        applicationId = "com.silentvpn.org"
         minSdk = 24
         targetSdk = 36
-        versionCode = (project.property("zedsecure.versionCode") as String).toInt()
-        versionName = project.property("zedsecure.versionName") as String
+        versionCode = (project.property("silentvpn.versionCode") as String).toInt()
+        versionName = project.property("silentvpn.versionName") as String
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }

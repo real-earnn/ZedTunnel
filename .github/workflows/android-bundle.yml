@@ -19,8 +19,8 @@ jobs:
       - name: Read the version
         id: v
         run: |
-          echo "name=$(grep '^zedsecure.versionName=' gradle.properties | cut -d= -f2)" >> "$GITHUB_OUTPUT"
-          echo "code=$(grep '^zedsecure.versionCode=' gradle.properties | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+          echo "name=$(grep '^silentvpn.versionName=' gradle.properties | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+          echo "code=$(grep '^silentvpn.versionCode=' gradle.properties | cut -d= -f2)" >> "$GITHUB_OUTPUT"
 
       - name: Take every engine from its own build
         run: ./tools/get-cores.sh android

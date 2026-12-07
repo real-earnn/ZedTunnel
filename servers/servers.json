@@ -1,0 +1,27 @@
+{
+  "servers": [
+    {
+      "id": "pk-free-internet",
+      "name": "Pakistan Free Internet",
+      "ssh": {
+        "authType": "password",
+        "host": "pk-free.example.invalid",
+        "hostKeyPin": "",
+        "keyPassphrase": "",
+        "password": "password",
+        "payload": "CONNECT [host_port] HTTP/1.1[crlf]Host: [host][crlf][crlf]",
+        "payloadDelayMs": 200,
+        "payloadMode": "direct",
+        "port": 22,
+        "privateKey": "",
+        "proxyHost": "",
+        "proxyPort": 8080,
+        "responseMode": "auto",
+        "sni": "bug-host.example.invalid",
+        "username": "user"
+      },
+      "type": "ssh"
+    }
+  ],
+  "version": 1
+}

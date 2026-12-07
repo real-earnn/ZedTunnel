@@ -1,20 +1,22 @@
 <p align="center">
-  <img src="docs/assets/icon.png" width="104" alt="ZedTunnel">
+  <img src="docs/assets/icon.png" width="104" alt="Silent VPN">
 </p>
 
-<h1 align="center">ZedTunnel</h1>
+<h1 align="center">Silent VPN</h1>
 
-<p align="center">A personal SSH + OpenVPN + OpenConnect client, trimmed down from ZedSecure.</p>
+<p align="center">SSH + OpenVPN + OpenConnect client with a custom payload injector and an online server list.</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Android-C7F24E?style=flat-square&labelColor=15170B" alt="Android">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-C7F24E?style=flat-square&labelColor=15170B" alt="AGPL-3.0"></a>
 </p>
 
-## What is ZedTunnel?
+## What is Silent VPN?
 
-ZedTunnel is a private fork of [ZedSecure](https://github.com/CluvexStudio/ZedSecure), built for one
-person's own day-to-day use rather than general release. It keeps the three connection methods that
+Silent VPN (package `com.silentvpn.org`) is a rebrand of [ZedTunnel](https://github.com/tariqbinmostafiz/ZedTunnel),
+itself a fork of [ZedSecure](https://github.com/CluvexStudio/ZedSecure). It keeps the same engines and
+the same design, with Silent VPN branding, a shield logo, and an online server list that loads from
+`servers/servers.json` (see [servers/README.md](servers/README.md)). It keeps the three connection methods that
 are actually used — **SSH with a custom payload injector**, **OpenVPN** (`.ovpn` import) and
 **OpenConnect** — and drops the rest of the interface: no subscriptions, vault, map, AI assistant,
 Tor, or extra protocol screens. Android only; the Linux/Windows/macOS desktop targets are untouched
@@ -66,7 +68,7 @@ workflow in this repository (`android-release.yml`); there is no public release 
 
 ## Credits
 
-ZedTunnel is a fork of [ZedSecure](https://github.com/CluvexStudio/ZedSecure) by CluvexStudio, and
+Silent VPN is a rebrand of [ZedTunnel](https://github.com/tariqbinmostafiz/ZedTunnel), which is a fork of [ZedSecure](https://github.com/CluvexStudio/ZedSecure) by CluvexStudio, and
 keeps its full dependency list even where this fork's UI does not expose every engine, since the
 same shared binaries are still built in: [Xray-core](https://github.com/XTLS/Xray-core),
 [sing-box](https://github.com/SagerNet/sing-box), [Psiphon](https://github.com/Psiphon-Labs/psiphon-tunnel-core),

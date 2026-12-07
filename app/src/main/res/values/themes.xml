@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.ZedSecure" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/zed_window_bg</item>
+    <style name="Theme.SilentVpn" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/silent_window_bg</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>

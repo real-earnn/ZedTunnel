@@ -13,11 +13,11 @@
         version = "3.1.8";
 
         zedsecure = pkgs.stdenv.mkDerivation {
-          pname = "zedsecure";
+          pname = "silentvpn";
           inherit version;
 
           src = pkgs.fetchurl {
-            url = "https://github.com/CluvexStudio/ZedSecure/releases/download/v${version}/ZedSecure-${version}-linux-x86_64.tar.gz";
+            url = "https://github.com/CluvexStudio/ZedSecure/releases/download/v${version}/SilentVPN-${version}-linux-x86_64.tar.gz";
             hash = "sha256-XPrxz7qdzFyaUoXN8WHhjifvnNPjFp9R+YXyeJamR68=";
           };
 
@@ -32,9 +32,9 @@
 
           desktopItems = [
             (pkgs.makeDesktopItem {
-              name = "zedsecure";
-              exec = "zedsecure";
-              icon = "zedsecure";
+              name = "silentvpn";
+              exec = "silentvpn";
+              icon = "silentvpn";
               desktopName = "ZedSecure";
               categories = [ "Network" ];
             })
@@ -61,7 +61,7 @@
             homepage = "https://github.com/CluvexStudio/ZedSecure";
             license = licenses.agpl3Plus;
             platforms = [ "x86_64-linux" ];
-            mainProgram = "zedsecure";
+            mainProgram = "silentvpn";
           };
         };
       in

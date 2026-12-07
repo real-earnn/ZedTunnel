@@ -1,9 +1,9 @@
-zedcore      CluvexStudio/ZedSecure-Cores   zedcore-r6
-xray         CluvexStudio/ZedSecure-Cores   xray-r5
-dns-tunnels  CluvexStudio/ZedSecure-Cores   dns-tunnels-r2
-psiphon      CluvexStudio/ZedSecure-Cores   psiphon-r2
-tor          CluvexStudio/ZedSecure-Cores   tor-r4
-snispoof     CluvexStudio/ZedSecure-Cores   snispoof-r3
-hev          CluvexStudio/ZedSecure-Cores   hev-r3
-openconnect  CluvexStudio/ZedSecure-Cores   openconnect-r2
+zedcore      CluvexStudio/SilentVPN-Cores   zedcore-r6
+xray         CluvexStudio/SilentVPN-Cores   xray-r5
+dns-tunnels  CluvexStudio/SilentVPN-Cores   dns-tunnels-r2
+psiphon      CluvexStudio/SilentVPN-Cores   psiphon-r2
+tor          CluvexStudio/SilentVPN-Cores   tor-r4
+snispoof     CluvexStudio/SilentVPN-Cores   snispoof-r3
+hev          CluvexStudio/SilentVPN-Cores   hev-r3
+openconnect  CluvexStudio/SilentVPN-Cores   openconnect-r2
 zeptun       Noisemux/zeptun                v1.1.3

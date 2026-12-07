@@ -17,7 +17,7 @@ kotlin {
     }
 }
 
-val zedVersion = project.property("zedsecure.versionName") as String
+val zedVersion = project.property("silentvpn.versionName") as String
 
 val generateVersion = tasks.register("generateVersion") {
     val out = layout.buildDirectory.dir("generated/version")
@@ -25,10 +25,10 @@ val generateVersion = tasks.register("generateVersion") {
     inputs.property("version", version)
     outputs.dir(out)
     doLast {
-        val dir = out.get().asFile.resolve("dev/cluvex/zedsecure/desktop")
+        val dir = out.get().asFile.resolve("org/silentvpn/desktop")
         dir.mkdirs()
         dir.resolve("BuildVersion.kt").writeText(
-            "package dev.cluvex.zedsecure.desktop\n\ninternal const val BUILD_VERSION = \"$version\"\n",
+            "package org.silentvpn.desktop\n\ninternal const val BUILD_VERSION = \"$version\"\n",
         )
     }
 }
@@ -76,29 +76,29 @@ dependencies {
 
 compose.desktop {
     application {
-        mainClass = "dev.cluvex.zedsecure.desktop.GuiKt"
+        mainClass = "org.silentvpn.desktop.GuiKt"
         jvmArgs += listOf("-XX:TieredStopAtLevel=1")
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.AppImage, TargetFormat.Msi, TargetFormat.Dmg)
             modules("java.net.http", "jdk.localedata")
-            packageName = "ZedSecure"
+            packageName = "SilentVPN"
             packageVersion = zedVersion
-            description = "ZedSecure VPN client"
+            description = "Silent VPN client"
             vendor = "Cluvex Studio"
             linux {
-                iconFile.set(project.file("icons/zedsecure.png"))
-                packageName = "zedsecure"
+                iconFile.set(project.file("icons/silentvpn.png"))
+                packageName = "silentvpn"
                 menuGroup = "Network"
                 shortcut = true
             }
             windows {
-                iconFile.set(project.file("icons/zedsecure.ico"))
-                menuGroup = "ZedSecure"
+                iconFile.set(project.file("icons/silentvpn.ico"))
+                menuGroup = "SilentVPN"
                 shortcut = true
             }
             macOS {
                 iconFile.set(project.file("icons/zedsecure.icns"))
-                bundleID = "dev.cluvex.zedsecure"
+                bundleID = "org.silentvpn"
                 minimumSystemVersion = "12.0"
             }
         }
