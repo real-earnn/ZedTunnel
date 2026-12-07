@@ -45,6 +45,11 @@ pick() {
   cp "$src" "$to"
 }
 
+if [ "${1:-}" = "fetch-one" ]; then
+  fetch "$2" "$3"
+  exit 0
+fi
+
 case "$TARGET" in
   android)
     jni="$ROOT/app/src/main/jniLibs"

@@ -82,7 +82,8 @@ android {
         abi {
             isEnable = !buildingBundle
             reset()
-            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            // Fast test builds can narrow this with -PabiFilter=arm64-v8a.
+            include(*(project.findProperty("abiFilter") as String? ?: "arm64-v8a,armeabi-v7a,x86_64").split(",").map { it.trim() }.toTypedArray())
             isUniversalApk = false
         }
     }
