@@ -66,6 +66,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.ui.Modifier
@@ -302,6 +303,10 @@ fun ServersScreen(
     val activeId by repository.activeId.collectAsStateWithLifecycle()
 
     var showAddSheet by remember { mutableStateOf(false) }
+    // Hoisted so the add sheet can be fully hidden (animated) before the
+    // target form sheet opens. Swapping two ModalBottomSheets in the same
+    // frame left the second sheet dismissed / unresponsive on device.
+    val addSheetState = rememberAppSheetState()
     var showManual by remember { mutableStateOf(false) }
 
     var fanOpen by remember { mutableStateOf(false) }
@@ -1284,8 +1289,21 @@ fun ServersScreen(
         )
     }
 
+    // Open a form sheet only after the add sheet has fully hidden. Opening
+    // the second ModalBottomSheet in the same frame as dismissing the first
+    // left it dismissed / unresponsive on device.
+    fun openForm(open: () -> Unit) {
+        scope.launch {
+            addSheetState.hide()
+            if (!showAddSheet) return@launch
+            showAddSheet = false
+            open()
+        }
+    }
+
     if (showAddSheet) {
         AddServerSheet(
+            sheetState = addSheetState,
             onDismiss = { showAddSheet = false },
             onPasteLink = {
                 showAddSheet = false
@@ -1303,64 +1321,28 @@ fun ServersScreen(
                 showAddSheet = false
                 platform.scanQrFromImage { text -> if (text != null) importScanned(text) }
             },
-            onManual = {
-                showAddSheet = false
-                showManual = true
-            },
-            onCustom = {
-                showAddSheet = false
-                showCustomJson = true
-            },
-            onPsiphon = {
-                showAddSheet = false
-                showPsiphon = true
-            },
-            onDnsTunnel = {
-                showAddSheet = false
-                showDnsTunnel = true
-            },
-            onMasterDns = {
-                showAddSheet = false
-                showMasterDns = true
-            },
-            onOpenConnect = {
-                showAddSheet = false
-                showOpenConnect = true
-            },
-            onIkev2 = {
-                showAddSheet = false
-                showIkev2 = true
-            },
+            onManual = { openForm { showManual = true } },
+            onCustom = { openForm { showCustomJson = true } },
+            onPsiphon = { openForm { showPsiphon = true } },
+            onDnsTunnel = { openForm { showDnsTunnel = true } },
+            onMasterDns = { openForm { showMasterDns = true } },
+            onOpenConnect = { openForm { showOpenConnect = true } },
+            onIkev2 = { openForm { showIkev2 = true } },
             onTor = {
                 showAddSheet = false
                 repository.addTor("Tor")
 
                 toastRes(Res.string.tor_added)
             },
-            onSsh = {
-                showAddSheet = false
-                showSsh = true
-            },
+            onSsh = { openForm { showSsh = true } },
             onWarp = {
                 showAddSheet = false
                 showWarp = true
             },
-            onSniSpoof = {
-                showAddSheet = false
-                showSniSpoof = true
-            },
-            onProxyChain = {
-                showAddSheet = false
-                showProxyChain = true
-            },
-            onCrossChain = {
-                showAddSheet = false
-                showCrossChain = true
-            },
-            onSubscription = {
-                showAddSheet = false
-                showSubs = true
-            },
+            onSniSpoof = { openForm { showSniSpoof = true } },
+            onProxyChain = { openForm { showProxyChain = true } },
+            onCrossChain = { openForm { showCrossChain = true } },
+            onSubscription = { openForm { showSubs = true } },
         )
     }
 
@@ -2213,6 +2195,7 @@ private fun SpeedDialAction(
 
 @Composable
 private fun AddServerSheet(
+    sheetState: SheetState,
     onDismiss: () -> Unit,
     onPasteLink: () -> Unit,
     onImportFile: () -> Unit,
@@ -2233,7 +2216,7 @@ private fun AddServerSheet(
     onCrossChain: () -> Unit,
     onSubscription: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberAppSheetState()) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             Modifier
                 .fillMaxWidth()

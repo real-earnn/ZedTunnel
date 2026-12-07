@@ -365,6 +365,13 @@ data class AppSettings(
 
     val routingSeeded: Boolean = false,
 
+    // Per-app proxy default: ALL apps through the VPN on first connect.
+    // The feature is OFF by default, the mode is Exclude (blocklist) and
+    // the exclusion set is empty, so SilentVpnService.applyAppRules takes
+    // its early-return path and routes every app (system + user) through
+    // the tunnel. Do not change these defaults: a fresh install must never
+    // leave an app outside the VPN. Existing saved selections are loaded
+    // from prefs and are never overwritten by these defaults.
     val perAppProxyEnabled: Boolean = false,
     val perAppBypassMode: Boolean = true,
     val perAppPackages: Set<String> = emptySet(),

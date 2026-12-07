@@ -16,8 +16,8 @@ Keep both copies identical when you edit the list.
   "version": 1,
   "servers": [
     {
-      "id": "pk-free-internet",
-      "name": "Pakistan Free Internet",
+      "id": "my-ssh-server",
+      "name": "My SSH Server",
       "type": "ssh",
       "ssh": { ... }
     },
@@ -30,6 +30,9 @@ Keep both copies identical when you edit the list.
   ]
 }
 ```
+
+The list ships empty — add real servers here (see the fields below) and
+they appear in the app on the next launch.
 
 - `id` — stable id for the entry (letters, digits, dashes). Never reuse an
   id for a different server.
@@ -74,7 +77,7 @@ manually", pick the protocol, and put the bug host in the SNI field.
   popups). Entries are added to the normal server list; tapping one
   connects, like any other server.
 - Entries removed from this file disappear from the app on the next sync.
-- The entry in this file is only a **template** until real values are put
-  in: `pk-free.example.invalid` is not a real server — replace `host`,
-  `username`, `password`, `payload` and `sni` with the real free-net
-  config before sharing the app.
+- The list ships empty on purpose: no fake or placeholder servers. Only
+  put real configs here — `host`, `username`, `password`, `payload` and
+  `sni` (SSH) or a real `vless://` / `vmess://` link — and they will show
+  up in the app.
