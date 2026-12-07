@@ -120,7 +120,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.material3.CircularProgressIndicator
 import org.silentvpn.ui.platform.appVerticalScroll
 import org.silentvpn.ui.platform.mouseDragScrollVertical
-import org.silentvpn.ui.platform.rememberAppSheetState
 
 @Composable
 fun ServersScreen(
@@ -303,10 +302,19 @@ fun ServersScreen(
     val activeId by repository.activeId.collectAsStateWithLifecycle()
 
     var showAddSheet by remember { mutableStateOf(false) }
-    // Hoisted so the add sheet can be fully hidden (animated) before the
-    // target form sheet opens. Swapping two ModalBottomSheets in the same
-    // frame left the second sheet dismissed / unresponsive on device.
-    val addSheetState = rememberAppSheetState()
+    // AddServerSheet MUST use the Hidden/Expanded-only state, like every
+    // other sheet in this app (SshSheet, ManualConfigSheet, DnsTunnelSheet,
+    // ...). The default 3-anchor state (with PartiallyExpanded) breaks touch
+    // handling in this JetBrains multiplatform material3 build: the sheet
+    // opens half-expanded and its rows work, but once the user drags it to
+    // fully Expanded, NO row responds to taps any more (no crash, taps
+    // arrive, the sheet's drag/nested-scroll connection swallows them).
+    // With only Hidden/Expanded anchors the sheet opens fully expanded
+    // directly and the rows stay clickable, exactly like the SSH form.
+    val addSheetState = rememberBottomSheetState(
+        SheetValue.Hidden,
+        setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
     var showManual by remember { mutableStateOf(false) }
 
     var fanOpen by remember { mutableStateOf(false) }
