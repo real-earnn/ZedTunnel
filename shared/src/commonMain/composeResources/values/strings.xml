@@ -1814,6 +1814,12 @@
     <string name="bento_palette_sunset">Sunset</string>
     <string name="bento_palette_berry">Berry</string>
     <string name="ssh_section_payload">Payload and bypass</string>
+    <string name="ssh_method">Method</string>
+    <string name="ssh_method_payload">Payload</string>
+    <string name="ssh_method_tls">TLS</string>
+    <string name="ssh_section_tls">TLS</string>
+    <string name="ssh_section_account">Account</string>
+    <string name="ssh_tls_hint">The connection is wrapped in TLS with this SNI (bug host) before the SSH handshake. Leave it empty for a plain connection.</string>
     <string name="ssh_payload_mode">Connection mode</string>
     <string name="ssh_payload_none">Normal SSH (no payload)</string>
     <string name="ssh_payload_direct">Payload sent to the SSH host</string>
