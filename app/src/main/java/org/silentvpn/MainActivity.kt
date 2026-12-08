@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
             val start = pendingStart
             pendingStart = null
             if (result.resultCode == RESULT_OK && start != null) {
-                AndroidVpn.start(this, start.configJson, start.remark, start.socksPort, start.kind, start.engine)
+                AndroidVpn.start(this, start.configJson, start.remark, start.socksPort, start.kind, start.engine, payloadShim = start.payloadShim, slowDns = start.slowDns)
             } else if (result.resultCode != RESULT_OK) {
                 toast(getString(R.string.vpn_permission_denied))
             }
@@ -412,7 +412,7 @@ class MainActivity : ComponentActivity() {
                 is StartPlanner.Plan.Failure -> toast(plan.message)
                 is StartPlanner.Plan.Start -> {
                     if (plan.proxyOnly) {
-                        AndroidVpn.start(this@MainActivity, plan.configJson, plan.remark, plan.socksPort, plan.kind, plan.engine, proxyOnly = true)
+                        AndroidVpn.start(this@MainActivity, plan.configJson, plan.remark, plan.socksPort, plan.kind, plan.engine, proxyOnly = true, payloadShim = plan.payloadShim, slowDns = plan.slowDns)
                         return@launch
                     }
                     val consent = VpnService.prepare(this@MainActivity)
@@ -420,7 +420,7 @@ class MainActivity : ComponentActivity() {
                         pendingStart = plan
                         vpnPermissionLauncher.launch(consent)
                     } else {
-                        AndroidVpn.start(this@MainActivity, plan.configJson, plan.remark, plan.socksPort, plan.kind, plan.engine)
+                        AndroidVpn.start(this@MainActivity, plan.configJson, plan.remark, plan.socksPort, plan.kind, plan.engine, payloadShim = plan.payloadShim, slowDns = plan.slowDns)
                     }
                 }
             }

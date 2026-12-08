@@ -24,6 +24,12 @@ object LocalPorts {
     const val SSH_OVER_DNS = 10870
     const val SSH_OVER_DNS_MAX = 10879
 
+    /** Loopback SOCKS port of the DNS tunnel started by the SlowDNS glue (fixed, see SlowDnsConfig). */
+    const val SLOW_DNS = 10895
+
+    /** Loopback SOCKS port of the HTTP payload shim (fixed, see HttpPayloadShim). */
+    const val PAYLOAD_SHIM = 10896
+
     const val TOR_SOCKS = 9250
 
     const val LAN_SOCKS = 10880
@@ -33,6 +39,7 @@ object LocalPorts {
     fun isInternal(port: Int): Boolean =
         port == XRAY_SOCKS || port == XRAY_HTTP || port == SNI_SPOOF || port == DESKTOP_METRICS ||
             port == PSIPHON_SOCKS || port == PSIPHON_HTTP || port == TOR_SOCKS || port == CHAIN_CARRIER ||
+            port == SLOW_DNS || port == PAYLOAD_SHIM ||
             port in SSH..SSH_MAX || port in DNS_TUNNEL..DNS_TUNNEL_MAX ||
             port in MASTER_DNS..MASTER_DNS_MAX || port in SSH_OVER_DNS..SSH_OVER_DNS_MAX
 

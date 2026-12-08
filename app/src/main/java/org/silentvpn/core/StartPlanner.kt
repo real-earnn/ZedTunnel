@@ -5,12 +5,14 @@ import org.silentvpn.R
 import org.silentvpn.SilentVpnApp
 import org.silentvpn.data.assets.GeoAssetsRepository
 import org.silentvpn.data.assets.GeoCodeReader
+import org.silentvpn.domain.config.ConfigParser
 import org.silentvpn.domain.config.Ikev2Profile
 import org.silentvpn.domain.config.LocalPorts
 import org.silentvpn.domain.config.LocalProxy
 import org.silentvpn.domain.config.ProfileSource
 import org.silentvpn.domain.config.RoutingMigration
 import org.silentvpn.domain.config.ServerConfig
+import org.silentvpn.domain.config.SlowDnsConfig
 import org.silentvpn.domain.config.UnsupportedTransportException
 import org.silentvpn.domain.config.VpnProfile
 import org.silentvpn.domain.config.XrayJsonBuilder
@@ -43,6 +45,10 @@ class StartPlanner(context: Context) {
             val socksPort: Int,
             val proxyOnly: Boolean,
             val engine: String,
+            /** Payload shim the service must start before the engine (null = no payload). */
+            val payloadShim: HttpPayloadShim.Spec? = null,
+            /** SlowDNS tunnel the service must start before the engine (null = no SlowDNS). */
+            val slowDns: SlowDnsConfig? = null,
         ) : Plan
 
         data class Ikev2(val remark: String, val profile: Ikev2Profile) : Plan
@@ -58,9 +64,18 @@ class StartPlanner(context: Context) {
         val profile = chosen.unsealed()
         profile.ikev2Settings()?.let { return Plan.Ikev2(profile.name, it) }
         val kind = engineKindOf(profile)
+        // The entry server is the one whose TCP connection reaches the network: the profile's
+        // own server, the first member of a proxy chain, or the outer (carrier) member of a
+        // cross chain. Its payload / SlowDNS settings decide the loopback dialers below.
+        // Auto-select has no single entry server, so payload/SlowDNS are not applied there.
+        val entryServer = entryServerOf(profile)
+        val slowDns = entryServer?.transport?.slowDns?.takeIf { it.isUsable }
+        val payloadSpec = payloadSpecOf(entryServer, viaSlowDns = slowDns != null)
+        val payloadShimPort = payloadSpec?.listenPort
+        val dialerSocksPort = if (payloadSpec == null && slowDns != null) LocalPorts.SLOW_DNS else null
         val configJson = try {
-            if (kind == VpnManager.KIND_CROSS_CHAIN) buildCrossChainWrapper(profile)
-            else engineConfigOf(profile, resolveServers = kind == VpnManager.KIND_XRAY)
+            if (kind == VpnManager.KIND_CROSS_CHAIN) buildCrossChainWrapper(profile, payloadShimPort, dialerSocksPort)
+            else engineConfigOf(profile, resolveServers = kind == VpnManager.KIND_XRAY, payloadShimPort = payloadShimPort, dialerSocksPort = dialerSocksPort)
         } catch (e: Exception) {
             return Plan.Failure(messageFor(e))
         }
@@ -75,6 +90,54 @@ class StartPlanner(context: Context) {
             socksPort = settings.effectiveLocalProxyPort,
             proxyOnly = proxyOnly,
             engine = profile.engineLabel,
+            payloadShim = payloadSpec,
+            slowDns = slowDns,
+        )
+    }
+
+    /**
+     * The server whose transport carries the dial settings (payload / SlowDNS) for this
+     * profile: the profile's own server, the first member of a proxy chain, or the outer
+     * member of a cross chain (the inner dials through the outer's SOCKS, so the outer is
+     * the one that reaches the network). Returns null for tunnel kinds and auto-select.
+     */
+    private fun entryServerOf(profile: VpnProfile, depth: Int = 0): ServerConfig? {
+        if (depth > 2) return null
+        if (profile.isCrossChain) {
+            val outer = runCatching { configRepository.crossChainMembers(profile).second }.getOrNull()
+                ?: return null
+            return entryServerOf(outer.unsealed(), depth + 1)
+        }
+        if (profile.isProxyChain) {
+            val firstId = profile.proxyChainSettings()?.firstOrNull() ?: return null
+            return configRepository.profile(firstId)?.unsealed()?.linkServer
+        }
+        profile.sniSpoofSettings()?.let { spoof ->
+            return runCatching { ConfigParser.parse(spoof.link) }.getOrNull()
+        }
+        return profile.linkServer
+    }
+
+    /**
+     * Builds the payload shim spec for an entry server, or null when no payload applies.
+     * UDP-based protocols and KCP transports cannot go through the TCP-only shim, so a
+     * payload on one of those is ignored (the server dials directly, as before).
+     */
+    private fun payloadSpecOf(server: ServerConfig?, viaSlowDns: Boolean): HttpPayloadShim.Spec? {
+        val s = server ?: return null
+        val template = s.transport.payload?.trim().takeIf { it.isNotEmpty() } ?: return null
+        if (s.protocol.isUdpBased) return null
+        if (s.transport.network.lowercase() in UDP_TRANSPORTS) return null
+        val proxyHost = s.transport.payloadProxyHost?.trim().orEmpty()
+        val proxyPort = if (proxyHost.isEmpty()) s.port
+        else s.transport.payloadProxyPort?.takeIf { it in 1..65535 } ?: DEFAULT_PROXY_PORT
+        return HttpPayloadShim.Spec(
+            listenPort = LocalPorts.PAYLOAD_SHIM,
+            proxyHost = proxyHost,
+            proxyPort = proxyPort,
+            payload = template,
+            delayMs = s.transport.payloadDelayMs?.coerceIn(0, 60_000) ?: DEFAULT_PAYLOAD_DELAY_MS,
+            upstreamSocksPort = if (viaSlowDns) LocalPorts.SLOW_DNS else null,
         )
     }
 
@@ -137,11 +200,13 @@ class StartPlanner(context: Context) {
         profile: VpnProfile,
         carrier: Boolean = false,
         resolveServers: Boolean = false,
+        payloadShimPort: Int? = null,
+        dialerSocksPort: Int? = null,
     ): String {
         profile.sniSpoofSettings()?.let { sniSpoof ->
             val geoReady = GeoAssetsRepository(appContext).allPresent()
             val xray = profile.toXrayConfigJson(
-                settingsRepository.settings.value.buildOptions(geoReady, carrier),
+                settingsRepository.settings.value.buildOptions(geoReady, carrier, payloadShimPort = payloadShimPort, dialerSocksPort = dialerSocksPort),
             )
             return org.json.JSONObject().apply {
                 put("xray", org.json.JSONObject(xray))
@@ -222,7 +287,7 @@ class StartPlanner(context: Context) {
             AutoSelect.prepare(profile.id, build.memberProfiles)
             return build.json
         }
-        val options = settings.buildOptions(geoReady, carrier, if (resolveServers) profile else null)
+        val options = settings.buildOptions(geoReady, carrier, if (resolveServers) profile else null, payloadShimPort = payloadShimPort, dialerSocksPort = dialerSocksPort)
 
         return if (profile.proxyChainSettings() != null) {
             configRepository.buildChainConfig(profile, options)
@@ -235,7 +300,11 @@ class StartPlanner(context: Context) {
 
     private fun freePort(preferred: Int): Int = LocalPortPicker.pick(preferred, reserved).also { reserved += it }
 
-    private fun buildCrossChainWrapper(profile: VpnProfile): String {
+    private fun buildCrossChainWrapper(
+        profile: VpnProfile,
+        payloadShimPort: Int? = null,
+        dialerSocksPort: Int? = null,
+    ): String {
         val (inner, outer) = configRepository.crossChainMembers(profile)
 
         if (inner.isTor &&
@@ -252,7 +321,10 @@ class StartPlanner(context: Context) {
             put("inner", engineConfigOf(inner))
             put("outerKind", engineKindOf(outer))
 
-            put("outer", engineConfigOf(outer, carrier = true))
+            // The outer (carrier) member is the one that reaches the network, so the
+            // payload / SlowDNS dialers belong on its config; the inner dials through the
+            // carrier SOCKS, which the service attaches with withCarrierProxy.
+            put("outer", engineConfigOf(outer, carrier = true, payloadShimPort = payloadShimPort, dialerSocksPort = dialerSocksPort))
         }.toString()
     }
 
@@ -270,6 +342,8 @@ class StartPlanner(context: Context) {
         geoReady: Boolean,
         carrier: Boolean = false,
         resolveFor: VpnProfile? = null,
+        payloadShimPort: Int? = null,
+        dialerSocksPort: Int? = null,
     ): XrayJsonBuilder.BuildOptions {
         val rulesets = RoutingMigration.effectiveRulesets(this)
         val ruleOutbounds = configRepository.resolveRuleOutbounds(rulesets)
@@ -285,6 +359,8 @@ class StartPlanner(context: Context) {
             ruleGroups = ruleGroups,
             resolvedServerHosts = hosts,
             networkType = NetworkKind.current(appContext),
+            payloadShimPort = payloadShimPort,
+            dialerSocksPort = dialerSocksPort,
         ).let { if (carrier) it.copy(lan = null, appendHttpProxy = false) else it }
     }
 
@@ -345,6 +421,10 @@ class StartPlanner(context: Context) {
 
     companion object {
         private const val RESOLVE_BUDGET_MS = 2_500L
+
+        private const val DEFAULT_PROXY_PORT = 8080
+        private const val DEFAULT_PAYLOAD_DELAY_MS = 200
+        private val UDP_TRANSPORTS = setOf("kcp", "mkcp")
 
         val PROXY_ENGINES = setOf(
             VpnManager.KIND_PSIPHON,

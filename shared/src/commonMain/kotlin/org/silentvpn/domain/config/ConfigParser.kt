@@ -117,6 +117,11 @@ object ConfigParser {
                 mode = if (isGrpc) type else str("mode"),
                 xhttpExtra = str("extra")?.takeIf { it.isNotBlank() },
                 finalMask = str("fm")?.takeIf { it.isNotBlank() },
+                payload = str("payload")?.takeIf { it.isNotBlank() },
+                payloadProxyHost = str("payloadHost")?.takeIf { it.isNotBlank() },
+                payloadProxyPort = str("payloadPort")?.toIntOrNull()?.takeIf { it in 1..65535 },
+                payloadDelayMs = str("payloadDelay")?.toIntOrNull()?.takeIf { it in 0..60_000 },
+                slowDns = slowDnsFrom(str("sdnsType"), str("sdnsDns"), str("sdnsNs"), str("sdnsKey")),
             ),
             tls = SecurityConfig(
                 security = tls,
@@ -542,7 +547,24 @@ object ConfigParser {
         finalMask = q["fm"]?.takeIf { it.isNotBlank() },
 
         xdriveSettings = q["xdrive"]?.takeIf { it.isNotBlank() },
+
+        payload = q["payload"]?.takeIf { it.isNotBlank() },
+        payloadProxyHost = q["payloadHost"]?.takeIf { it.isNotBlank() },
+        payloadProxyPort = q["payloadPort"]?.toIntOrNull()?.takeIf { it in 1..65535 },
+        payloadDelayMs = q["payloadDelay"]?.toIntOrNull()?.takeIf { it in 0..60_000 },
+
+        slowDns = slowDnsFrom(q["sdnsType"], q["sdnsDns"], q["sdnsNs"], q["sdnsKey"]),
     )
+
+    private fun slowDnsFrom(type: String?, dns: String?, ns: String?, key: String?): SlowDnsConfig? {
+        val profile = SlowDnsConfig(
+            type = type?.trim().orEmpty(),
+            dns = dns?.trim().orEmpty(),
+            ns = ns?.trim().orEmpty(),
+            publicKey = key?.trim().orEmpty(),
+        )
+        return profile.takeIf { it.isUsable }
+    }
 
     private fun securityFrom(q: Map<String, String>, defaultSecurity: String) = SecurityConfig(
 

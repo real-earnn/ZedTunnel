@@ -288,20 +288,34 @@ class ConfigRepository(private val store: KeyValueStore) {
         username: String? = null,
         password: String? = null,
         subscriptionId: String = "",
+        id: String? = null,
+        dialLink: String? = null,
     ): Result<VpnProfile> = runCatching {
         val fragment = OvpnConfig.toSingBoxFragment(text, name = name, username = username, password = password)
         val server = SingBoxJson.servers(fragment).firstOrNull()
             ?: throw IllegalArgumentException("no OpenVPN server in the profile")
+        val existing = id?.let { profile(it) }
         val profile = VpnProfile.fromSingBox(
             server = server,
-            id = newId(),
-            addedAt = currentTimeMillis(),
-            subscriptionId = subscriptionId,
+            id = existing?.id ?: newId(),
+            addedAt = existing?.addedAt ?: currentTimeMillis(),
+            subscriptionId = existing?.subscriptionId ?: subscriptionId,
             name = name,
-        )
+            // Dial link (OpenVPN form only): a minimal VLESS link mirroring the first
+            // remote whose transport carries the form's payload / SlowDNS fields.
+            // The planner reads it via linkServer to start the shim / DNS tunnel;
+            // the stored fragment is never rebuilt from it (no core=singbox marker)
+            // and sharing still uses the fragment JSON (see VpnProfile.rawPayload).
+            link = dialLink,
+        ).let { carryOver(existing, it) }
         profile.toXrayConfigJson()
-        _profiles.value =
-            if (subscriptionId.isBlank()) listOf(profile) + _profiles.value else _profiles.value + profile
+        _profiles.value = if (existing != null) {
+            _profiles.value.map { if (it.id == profile.id) profile else it }
+        } else if (subscriptionId.isBlank()) {
+            listOf(profile) + _profiles.value
+        } else {
+            _profiles.value + profile
+        }
         persistProfiles()
         if (_activeId.value == null) setActive(profile.id)
         profile

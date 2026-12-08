@@ -199,8 +199,12 @@ fun MainScaffold(
         return
     }
 
+    // OpenVPN profiles are excluded even when they carry a dial link: the link is
+    // a minimal VLESS link that only carries the form's payload / SlowDNS fields
+    // for the planner, and a routing rule pointed at it would dial that fake
+    // VLESS server instead of the OpenVPN endpoint.
     val serverTargets = androidx.compose.runtime.remember(profiles) {
-        profiles.filter { it.standardLink != null }.map { it.id to it.name }
+        profiles.filter { it.standardLink != null && !it.isOpenVpn }.map { it.id to it.name }
     }
     val groupTargets = listOf(
         org.silentvpn.domain.config.AutoSelectIds.ALL to

@@ -232,7 +232,7 @@ object XrayJsonBuilder {
         forSpeedtest: Boolean = false,
         socksPort: Int = LocalProxy.SOCKS_PORT,
     ): String = assemble(socksPort, options, forSpeedtest) {
-        add(singBoxOutbound(fragment, carrier, "proxy", entryDialer(options), options.singBox))
+        add(singBoxOutbound(fragment, carrier, "proxy", entryDialer(options), options.singBox, options.payloadShimPort, options.dialerSocksPort))
     }
 
     internal fun singBoxOutbound(
@@ -241,8 +241,21 @@ object XrayJsonBuilder {
         tag: String,
         dialerProxy: String?,
         tuning: SingBoxTuning = SingBoxTuning(),
+        payloadShimPort: Int? = null,
+        dialerSocksPort: Int? = null,
     ): JsonObject {
-        val parsed = leanJson.parseToJsonElement(Jsonc.strip(SingBoxTuning.apply(SingBoxTuning.dropRejectedTls(fragment), tuning))) as? JsonObject
+        // The sing-box core inside Xray dials back out through Xray (zed-xray-dialer), so an
+        // Xray-level dialerProxy would apply to the fragment's dials too. When the entry
+        // outbound dials the network directly (dialerProxy == "chain-out"), route the fragment
+        // through the loopback SOCKS port with a sing-box-native detour INSTEAD of dialerProxy:
+        // both at once would send the connection through the shim twice and render the payload
+        // twice. Non-entry chain hops keep their dialerProxy (their traffic reaches the shim
+        // through the previous hop).
+        val detourPort = payloadShimPort ?: dialerSocksPort
+        val useDetour = detourPort != null && dialerProxy == CHAIN_OUT_TAG
+        val effectiveFragment =
+            if (useDetour) SingBoxJson.withDetour(fragment, detourPort, SingBoxJson.PAYLOAD_SHIM_TAG) else fragment
+        val parsed = leanJson.parseToJsonElement(Jsonc.strip(SingBoxTuning.apply(SingBoxTuning.dropRejectedTls(effectiveFragment), tuning))) as? JsonObject
             ?: throw IllegalArgumentException("sing-box fragment is not a JSON object")
         return buildJsonObject {
             put("tag", tag)
@@ -252,7 +265,7 @@ object XrayJsonBuilder {
                 if (!carrier.isNullOrBlank()) put("use", carrier)
                 put("viaXray", true)
             }
-            if (dialerProxy != null) {
+            if (dialerProxy != null && !useDetour) {
                 putJsonObject("streamSettings") {
                     putJsonObject("sockopt") { put("dialerProxy", dialerProxy) }
                 }
@@ -328,7 +341,7 @@ object XrayJsonBuilder {
                 }
                 when (val hop = servers[i]) {
                     is ChainHop.Xray -> add(proxyOutbound(hop.server, options, tag = tagOf(i), dialerProxy = dialer))
-                    is ChainHop.SingBox -> add(singBoxOutbound(hop.fragment, hop.carrier, tagOf(i), dialer, options.singBox))
+                    is ChainHop.SingBox -> add(singBoxOutbound(hop.fragment, hop.carrier, tagOf(i), dialer, options.singBox, options.payloadShimPort, options.dialerSocksPort))
                     is ChainHop.Serverless -> Unit
                 }
             }
@@ -372,7 +385,7 @@ object XrayJsonBuilder {
                     is AutoMember.Custom -> liftCustomOutbounds(m.rawJson, tag)
 
                     is AutoMember.SingBox ->
-                        listOf(singBoxOutbound(m.fragment, m.carrier, tag, entryDialer(options), options.singBox))
+                        listOf(singBoxOutbound(m.fragment, m.carrier, tag, entryDialer(options), options.singBox, options.payloadShimPort, options.dialerSocksPort))
                 }
             }.getOrNull()
             if (lifted.isNullOrEmpty()) {
@@ -561,11 +574,11 @@ object XrayJsonBuilder {
 
                 if (!forSpeedtest && localDnsActive(options)) add(dnsOutbound())
 
-                if (options.fragmentEnabled && options.dialerSocksPort == null) {
+                if (options.fragmentEnabled && effectiveDialerPort(options) == null) {
                     add(fragmentOutbound(options))
                 }
 
-                options.dialerSocksPort?.let { add(chainOutOutbound(it)) }
+                effectiveDialerPort(options)?.let { add(chainOutOutbound(it)) }
             }
             val geo = options.geoAssetsAvailable
 
@@ -739,6 +752,17 @@ object XrayJsonBuilder {
 
         val dialerSocksPort: Int? = null,
 
+        /**
+         * Loopback SOCKS port of the HTTP payload shim ([LocalPorts.PAYLOAD_SHIM]). When set,
+         * every entry outbound dials through the shim: Xray-native outbounds via
+         * `sockopt.dialerProxy = "chain-out"` (the chain-out outbound points at this port) and
+         * sing-box fragments via an injected `detour` (see [singBoxOutbound] — the detour is
+         * used INSTEAD of dialerProxy there, because the sing-box core inside Xray dials back
+         * out through Xray, so both would render the payload twice). Takes precedence over
+         * [dialerSocksPort] for the entry dialer; setting both is not expected.
+         */
+        val payloadShimPort: Int? = null,
+
         val engineFront: EngineFront? = null,
 
         val useSystemCa: Boolean = false,
@@ -797,8 +821,7 @@ object XrayJsonBuilder {
     private fun fakeDnsActive(options: BuildOptions): Boolean = localDnsActive(options) && options.fakeDns
 
     private fun outboundResolveActive(options: BuildOptions): Boolean =
-
-        options.dialerSocksPort == null && options.outboundDomainResolve != "0" &&
+        effectiveDialerPort(options) == null && options.outboundDomainResolve != "0" &&
             options.resolvedServerHosts.isNotEmpty()
 
     private fun resolvedIps(host: String, options: BuildOptions): List<String>? {
@@ -1416,7 +1439,7 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
     private fun serverOutbound(s: ServerConfig, options: BuildOptions, tag: String): JsonObject =
         if (s.runOnSingBox && SingBoxConvert.canRun(s)) {
             val carrier = SingBoxConvert.tagOf(s)
-            singBoxOutbound(SingBoxConvert.fragment(s, carrier), carrier, tag, entryDialer(options), options.singBox)
+            singBoxOutbound(SingBoxConvert.fragment(s, carrier), carrier, tag, entryDialer(options), options.singBox, options.payloadShimPort, options.dialerSocksPort)
         } else {
             proxyOutbound(s, options, tag = tag)
         }
@@ -1967,10 +1990,14 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
         this as? JsonPrimitive
 
     private fun entryDialer(options: BuildOptions): String? = when {
-        options.dialerSocksPort != null -> CHAIN_OUT_TAG
+        effectiveDialerPort(options) != null -> CHAIN_OUT_TAG
         options.fragmentEnabled -> "fragment"
         else -> null
     }
+
+    /** The loopback SOCKS port the entry outbound dials through: payload shim wins over the dialer port. */
+    private fun effectiveDialerPort(options: BuildOptions): Int? =
+        options.payloadShimPort ?: options.dialerSocksPort
 
     private fun chainOutOutbound(port: Int) = buildJsonObject {
         put("tag", CHAIN_OUT_TAG)

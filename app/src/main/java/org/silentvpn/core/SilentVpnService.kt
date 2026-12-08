@@ -62,6 +62,9 @@ class SilentVpnService : VpnService() {
     private var tor: org.silentvpn.core.tor.TorController? = null
     private var ssh: SshController? = null
     private var sniSpoof: SniSpoofController? = null
+    private var payloadShim: HttpPayloadShim? = null
+    /** SlowDNS config of the DNS tunnel in [dnsTunnel] when it was started by the glue. */
+    private var lastSlowDns: org.silentvpn.domain.config.SlowDnsConfig? = null
 
     @Volatile
     private var sniSpoofEdge: String? = null
@@ -163,6 +166,20 @@ class SilentVpnService : VpnService() {
                 kind = intent.getStringExtra(VpnManager.EXTRA_KIND) ?: VpnManager.KIND_XRAY
                 engineName = intent.getStringExtra(VpnManager.EXTRA_ENGINE) ?: org.silentvpn.domain.config.VpnProfile.ENGINE_XRAY
                 proxyOnly = intent.getBooleanExtra(VpnManager.EXTRA_PROXY_ONLY, false)
+                // Payload shim / SlowDNS specs ride the same intent as the config: the planner
+                // resolved them from the entry server, and the service starts them here, in
+                // the one funnel every connect entry point (button, tile, always-on) goes
+                // through, before the engine starts.
+                val payloadShimSpec = intent.getStringExtra(VpnManager.EXTRA_PAYLOAD_SHIM)?.let { raw ->
+                    runCatching {
+                        kotlinx.serialization.json.Json.decodeFromString<HttpPayloadShim.Spec>(raw)
+                    }.getOrNull()
+                }
+                val slowDnsCfg = intent.getStringExtra(VpnManager.EXTRA_SLOW_DNS)?.let { raw ->
+                    runCatching {
+                        kotlinx.serialization.json.Json.decodeFromString<org.silentvpn.domain.config.SlowDnsConfig>(raw)
+                    }.getOrNull()
+                }
                 if (config.isNullOrBlank()) {
                     VpnManager.onError(getString(R.string.engine_missing_config))
                     stopForeground(Service.STOP_FOREGROUND_REMOVE)
@@ -178,7 +195,7 @@ class SilentVpnService : VpnService() {
                 scope.launch {
                     startLock.withLock {
                         if (tun != null) stopEngines()
-                        startTunnel(config, socksPort, kind)
+                        startTunnel(config, socksPort, kind, payloadShimSpec, slowDnsCfg)
                     }
                 }
             }
@@ -220,7 +237,7 @@ class SilentVpnService : VpnService() {
                     kind = plan.kind
                     engineName = plan.engine
                     proxyOnly = plan.proxyOnly
-                    startTunnel(plan.configJson, plan.socksPort, plan.kind)
+                    startTunnel(plan.configJson, plan.socksPort, plan.kind, plan.payloadShim, plan.slowDns)
                 }
                 is StartPlanner.Plan.Ikev2 -> {
                     VpnManager.onError(getString(R.string.engine_ikev2_needs_app))
@@ -234,7 +251,13 @@ class SilentVpnService : VpnService() {
         }
     }
 
-    private fun startTunnel(configJson: String, socksPort: Int, kind: String) {
+    private fun startTunnel(
+        configJson: String,
+        socksPort: Int,
+        kind: String,
+        payloadShimSpec: HttpPayloadShim.Spec? = null,
+        slowDnsCfg: org.silentvpn.domain.config.SlowDnsConfig? = null,
+    ) {
         val settings = SettingsRepository(this).settings.value
         killSwitchEnabled = settings.killSwitch
         userStop = false
@@ -257,6 +280,14 @@ class SilentVpnService : VpnService() {
             org.silentvpn.domain.config.LocalProxyAuth.end()
             null
         }
+
+        // Loopback dialers first, before any engine (including the proxy-only path below):
+        // the config already points the entry outbound at these fixed ports, so they must be
+        // listening before the engine dials. The DNS tunnel starts first because the shim
+        // dials its proxy through it when both are enabled. A failure here is a real error:
+        // the tunnel is not started, never silently dialed direct.
+        if (slowDnsCfg != null && !startSlowDnsTunnel(slowDnsCfg, settings)) return
+        if (payloadShimSpec != null && !startPayloadShim(payloadShimSpec)) return
 
         if (proxyOnly) {
             if (kind == VpnManager.KIND_XRAY) { startProxyOnly(configJson, socksPort); return }
@@ -540,6 +571,83 @@ class SilentVpnService : VpnService() {
         }
 
         bridgeEngine(descriptor, upstreamPort, tunMtu, unreachable = R.string.dns_tunnel_unreachable)
+    }
+
+    /**
+     * SlowDNS glue: starts the DNS tunnel for a regular server profile (the SlowDNS method on
+     * its transport) and returns true when its SOCKS port is up. Mirrors the SSH-over-DNS
+     * pattern in [startDnsTunnel] — same controller, same fixed port range — but here the
+     * tunnel is only the dialer: the engine's entry outbound points at
+     * [LocalPorts.SLOW_DNS], and the tunnel's own config comes from the profile's SlowDNS
+     * fields (type, DNS resolvers, NS domain, public key). Idempotent: a tunnel already
+     * running for the same config (network-change rebuilds re-plan but do not restart the
+     * engines) is kept instead of rebound. A tunnel started for a different config is
+     * replaced. Stopped in [stopEngines].
+     */
+    private fun startSlowDnsTunnel(cfg: org.silentvpn.domain.config.SlowDnsConfig, appSettings: AppSettings): Boolean {
+        val running = dnsTunnel
+        if (running != null && running.isRunning && lastSlowDns == cfg) {
+            LogBus.append("I/SlowDNS: tunnel already running for ${cfg.ns}")
+            return true
+        }
+        // Any previous tunnel belongs to the previous session (or a different config);
+        // stop it before the new one takes the field, so nothing is left running unowned.
+        dnsTunnel?.stop()
+        dnsTunnel = null
+        lastSlowDns = null
+        val resolvers = if (appSettings.dnsGlobalResolverEnabled && appSettings.dnsGlobalResolvers.isNotBlank()) {
+            appSettings.dnsGlobalResolvers
+        } else {
+            cfg.dns
+        }
+        val profile = org.silentvpn.domain.config.DnsTunnelProfile(
+            engine = cfg.engine,
+            domain = cfg.ns,
+            publicKey = cfg.publicKey,
+            resolvers = resolvers,
+        )
+        val controller = DnsTunnelController(
+            profile,
+            listenPort = LocalPorts.SLOW_DNS,
+            maxListenPort = LocalPorts.SLOW_DNS,
+            pool = dnsPoolOf(appSettings),
+            poolFullVerification = appSettings.dnsPoolFullVerification,
+        )
+        dnsTunnel = controller
+        val port = controller.start()
+        if (port < 0) {
+            VpnManager.onError(engineFailed(R.string.engine_failed_dnstunnel, controller.lastError))
+            stopEverything()
+            return false
+        }
+        lastSlowDns = cfg
+        Log.i(TAG, "SlowDNS: ${cfg.engine} tunnel up on $port for ${cfg.ns}")
+        return true
+    }
+
+    /**
+     * Starts the HTTP payload shim for this session. Idempotent: a shim already running with
+     * the exact same spec (network-change rebuilds re-plan with the same fixed port and
+     * template) is kept; anything else is stopped and replaced. Stopped in [stopEngines].
+     */
+    private fun startPayloadShim(spec: HttpPayloadShim.Spec): Boolean {
+        val current = payloadShim
+        if (current != null && current.isRunning && current.spec == spec) {
+            LogBus.append("I/PayloadShim: already running on ${spec.listenPort}")
+            return true
+        }
+        current?.stop()
+        payloadShim = null
+        val shim = HttpPayloadShim(spec) { LogBus.append("I/PayloadShim $it") }
+        val port = shim.start()
+        if (port < 0) {
+            VpnManager.onError(engineFailed(R.string.engine_failed_payload_shim, shim.lastError))
+            stopEverything()
+            return false
+        }
+        payloadShim = shim
+        Log.i(TAG, "payload shim up on $port")
+        return true
     }
 
     private fun startMasterDns(
@@ -1438,6 +1546,8 @@ class SilentVpnService : VpnService() {
         stopAutoSelectSession()
         psiphon?.stop(); psiphon = null
         dnsTunnel?.stop(); dnsTunnel = null
+        lastSlowDns = null
+        payloadShim?.stop(); payloadShim = null
         masterDns?.stop(); masterDns = null
         tor?.stop(); tor = null
         ssh?.stop(); ssh = null
@@ -1652,7 +1762,7 @@ class SilentVpnService : VpnService() {
                 kind = plan.kind
                 engineName = plan.engine
                 proxyOnly = plan.proxyOnly
-                startTunnel(plan.configJson, plan.socksPort, plan.kind)
+                startTunnel(plan.configJson, plan.socksPort, plan.kind, plan.payloadShim, plan.slowDns)
             }
             is StartPlanner.Plan.Ikev2 -> holdTraffic(getString(R.string.engine_ikev2_needs_app))
             is StartPlanner.Plan.Failure -> holdTraffic(plan.message)

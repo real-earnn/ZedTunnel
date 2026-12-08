@@ -85,6 +85,8 @@ class SilentTileService : TileService() {
                     plan.kind,
                     plan.engine,
                     proxyOnly = plan.proxyOnly,
+                    payloadShim = plan.payloadShim,
+                    slowDns = plan.slowDns,
                 )
             }.isSuccess
             if (!started) {

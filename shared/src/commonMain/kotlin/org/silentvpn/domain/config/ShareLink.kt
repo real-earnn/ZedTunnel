@@ -121,6 +121,16 @@ object ShareLink {
             s.tls.echConfigList?.takeIf { it.isNotBlank() }?.let { put("ech", it) }
             s.tls.verifyPeerCertByName?.takeIf { it.isNotBlank() }?.let { put("vcn", it) }
             s.pinnedCertSha256?.takeIf { it.isNotBlank() }?.let { put("pcs", it) }
+            s.transport.payload?.takeIf { it.isNotBlank() }?.let { put("payload", it) }
+            s.transport.payloadProxyHost?.takeIf { it.isNotBlank() }?.let { put("payloadHost", it) }
+            s.transport.payloadProxyPort?.let { put("payloadPort", it.toString()) }
+            s.transport.payloadDelayMs?.let { put("payloadDelay", it.toString()) }
+            s.transport.slowDns?.takeIf { it.isUsable }?.let { sd ->
+                put("sdnsType", sd.engine)
+                if (sd.dns.isNotBlank()) put("sdnsDns", sd.dns)
+                put("sdnsNs", sd.ns)
+                put("sdnsKey", sd.publicKey)
+            }
             if (s.tls.allowInsecure) put("allowInsecure", "1")
             if (s.runOnSingBox) put("core", "singbox")
         }
@@ -151,6 +161,16 @@ object ShareLink {
         s.tls.cipherSuites?.takeIf { it.isNotBlank() }?.let { add("cs" to it) }
         s.transport.finalMask?.takeIf { it.isNotBlank() }?.let { add("fm" to it) }
         s.transport.xdriveSettings?.takeIf { it.isNotBlank() }?.let { add("xdrive" to it) }
+        s.transport.payload?.takeIf { it.isNotBlank() }?.let { add("payload" to it) }
+        s.transport.payloadProxyHost?.takeIf { it.isNotBlank() }?.let { add("payloadHost" to it) }
+        s.transport.payloadProxyPort?.let { add("payloadPort" to it.toString()) }
+        s.transport.payloadDelayMs?.let { add("payloadDelay" to it.toString()) }
+        s.transport.slowDns?.takeIf { it.isUsable }?.let { sd ->
+            add("sdnsType" to sd.engine)
+            if (sd.dns.isNotBlank()) add("sdnsDns" to sd.dns)
+            add("sdnsNs" to sd.ns)
+            add("sdnsKey" to sd.publicKey)
+        }
 
         if (s.protocol != Protocol.HYSTERIA) {
             s.pinnedCertSha256?.takeIf { it.isNotBlank() }?.let { add("pcs" to it) }

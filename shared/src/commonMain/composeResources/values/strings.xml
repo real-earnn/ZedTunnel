@@ -1868,4 +1868,37 @@
     <string name="settings_full_restore_sum">Load servers, payload presets, settings and usage history from a backup file</string>
     <string name="settings_full_restore_confirm">This replaces your current servers, payload presets, settings and usage history with what\'s in the backup file. This cannot be undone.</string>
     <string name="settings_full_restore_done">Backup restored</string>
+
+    <!-- V2Ray form (HTTP Custom style) -->
+    <string name="v2ray_add_title">Add V2Ray Tunnel</string>
+    <string name="v2ray_method">Method</string>
+    <string name="v2ray_method_slowdns">SlowDNS</string>
+    <string name="v2ray_section_payload">Payload</string>
+    <string name="v2ray_section_slowdns">SlowDNS</string>
+    <string name="v2ray_section_server">Server</string>
+    <string name="v2ray_section_advanced">Advanced</string>
+    <string name="v2ray_payload">Custom payload</string>
+    <string name="v2ray_payload_proxy">Remote proxy</string>
+    <string name="v2ray_payload_proxy_hint">Use host:port. Add user:pass@ before the host if needed. IPv6: [2001:db8::1]:80 or user:pass@[2001:db8::1]:80.</string>
+    <string name="v2ray_payload_tags">Tags: [host] [port] [host_port] [method] [protocol] [crlf] [cr] [lf] [split] [split=ms].</string>
+    <string name="v2ray_payload_required">Payload needs a custom payload template.</string>
+    <string name="v2ray_slowdns_hint">The server is dialed through this DNS tunnel. The tunnel domain and public key are required.</string>
+    <string name="v2ray_slowdns_required">SlowDNS needs a tunnel domain and a public key.</string>
+    <string name="v2ray_tls_hint">SNI is the bug host. TLS wraps the connection with this name.</string>
+    <string name="v2ray_ws_path_hint">Empty = /</string>
+    <string name="v2ray_ws_host_hint">Empty = uses SNI or the server address</string>
+    <string name="v2ray_singbox_only">More protocols (sing-box only)</string>
+    <string name="v2ray_back_to_v2ray">V2Ray protocols…</string>
+
+    <!-- OpenVPN form -->
+    <string name="ovpn_add_title">Add OpenVPN</string>
+    <string name="ovpn_edit_title">Edit OpenVPN</string>
+    <string name="ovpn_section_connection">Connection</string>
+    <string name="ovpn_remote">Remote host:port</string>
+    <string name="ovpn_remote_hint">Use host:port, for example vpn.example.com:1194 or [2001:db8::1]:1194</string>
+    <string name="ovpn_proto">Protocol</string>
+    <string name="ovpn_sni">SNI (Server Name Indication)</string>
+    <string name="ovpn_sni_hint">Sent as verify-x509-name: the server certificate must match this name. This is the bug host.</string>
+    <string name="ovpn_add_remote">Add remote</string>
+    <string name="ovpn_no_remote">Add at least one remote host:port.</string>
 </resources>

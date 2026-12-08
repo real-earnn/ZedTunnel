@@ -48,6 +48,10 @@ object VpnManager {
     const val EXTRA_ENGINE = "zed.engine"
 
     const val EXTRA_PROXY_ONLY = "zed.proxyOnly"
+    /** JSON of the HttpPayloadShim.Spec to start in the service before the engine. */
+    const val EXTRA_PAYLOAD_SHIM = "zed.payloadShim"
+    /** JSON of the SlowDnsConfig to start in the service before the engine. */
+    const val EXTRA_SLOW_DNS = "zed.slowDns"
     const val CMD_START = "start"
     const val CMD_STOP = "stop"
 

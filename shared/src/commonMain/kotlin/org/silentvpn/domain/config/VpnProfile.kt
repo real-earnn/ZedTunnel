@@ -119,6 +119,13 @@ data class VpnProfile(
 
     val isAutoSelect: Boolean get() = source is ProfileSource.AutoSelect
 
+    val isOpenVpn: Boolean
+        get() = (source as? ProfileSource.SingBox)?.let { src ->
+            runCatching {
+                SingBoxJson.servers(src.json).firstOrNull()?.type == SingBoxJson.OPENVPN_TYPE
+            }.getOrDefault(false)
+        } == true
+
     val isSingBox: Boolean get() = source is ProfileSource.SingBox
 
     val isSingBoxConfig: Boolean get() = source is ProfileSource.SingBoxConfig
@@ -227,7 +234,14 @@ data class VpnProfile(
 
         is ProfileSource.AutoSelect -> null
 
-        is ProfileSource.SingBox -> src.link ?: src.json
+        is ProfileSource.SingBox -> if (isOpenVpn) {
+            // An OpenVPN profile's link is the form's dial link (a minimal VLESS link
+            // carrying the payload / SlowDNS fields for the planner), never the
+            // profile itself: sharing/exporting must hand out the fragment JSON.
+            src.json
+        } else {
+            src.link ?: src.json
+        }
         is ProfileSource.SingBoxConfig -> src.json
     }
 
@@ -273,7 +287,7 @@ data class VpnProfile(
         is ProfileSource.AutoSelect ->
             throw IllegalStateException("Auto-select profiles are built via ConfigRepository.buildAutoSelectConfig")
         is ProfileSource.SingBox -> XrayJsonBuilder.buildSingBox(
-            fragment = src.json,
+            fragment = freshSingBoxFragment(src),
             carrier = src.carrier,
             options = options,
             forSpeedtest = forSpeedtest,
@@ -304,6 +318,28 @@ data class VpnProfile(
 
     companion object {
         const val ENGINE_XRAY = "Xray"
+
+        /**
+         * Rebuilds a stored sing-box fragment from its link at connect time, so edits to the
+         * link (including a payload or SlowDNS added by a form) take effect without re-import.
+         * Link-less fragments (OpenVPN imports, raw sing-box JSON) and links that no longer
+         * parse to a runnable sing-box server keep the stored fragment.
+         */
+        private fun freshSingBoxFragment(src: ProfileSource.SingBox): String {
+            val link = src.link?.trim().takeIf { it.isNotEmpty() } ?: return src.json
+            return runCatching {
+                if (SingBoxLinks.handles(link)) {
+                    SingBoxLinks.parse(link).fragment
+                } else {
+                    val server = ConfigParser.parse(link)
+                    if (server.runOnSingBox && SingBoxConvert.canRun(server)) {
+                        SingBoxConvert.fragment(server, SingBoxConvert.tagOf(server))
+                    } else {
+                        src.json
+                    }
+                }
+            }.getOrNull() ?: src.json
+        }
         const val ENGINE_SINGBOX = "sing-box"
         const val ENGINE_CHAIN = "Chain"
         const val ENGINE_AUTO = "Auto"

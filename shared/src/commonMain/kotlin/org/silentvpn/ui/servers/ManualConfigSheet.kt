@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 
 package org.silentvpn.ui.servers
 
@@ -6,15 +6,20 @@ import org.jetbrains.compose.resources.StringResource
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
@@ -22,6 +27,7 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,23 +36,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.silentvpn.shared.resources.Res
 import org.silentvpn.shared.resources.*
 import org.silentvpn.domain.config.AwgConfig
+import org.silentvpn.domain.config.DnsTunnelProfile
 import org.silentvpn.domain.config.Protocol
 import org.silentvpn.domain.config.SecurityConfig
 import org.silentvpn.domain.config.ServerConfig
 import org.silentvpn.domain.config.ShareLink
 import org.silentvpn.domain.config.SingBoxConvert
+import org.silentvpn.domain.config.SlowDnsConfig
 import org.silentvpn.domain.config.TransportConfig
 import org.silentvpn.ui.components.PickerField
 import org.silentvpn.ui.components.SectionTitle
 import org.silentvpn.ui.platform.appVerticalScroll
-
-private val NETWORKS = listOf("tcp", "ws", "grpc", "httpupgrade", "xhttp", "kcp", "xdrive")
 
 private val MASQUE_ALPNS = listOf("h3" to "HTTP/3", "h2" to "HTTP/2")
 private val SECURITIES = listOf("" to "None", "tls" to "TLS", "reality" to "REALITY")
@@ -91,6 +98,49 @@ private val ALPN_OPTIONS = listOf(
     "" to "None", "h3" to "h3", "h2" to "h2", "http/1.1" to "http/1.1",
     "h3,h2,http/1.1" to "h3,h2,http/1.1", "h3,h2" to "h3,h2", "h2,http/1.1" to "h2,http/1.1",
 )
+
+/** Server protocol chips, in the HTTP Custom order; MASQUE and AmneziaWG keep their
+ *  existing slots at the end so no protocol the old form offered is lost. */
+private val PROTOCOL_CHIPS = listOf(
+    Protocol.VMESS to "VMess",
+    Protocol.VLESS to "VLESS",
+    Protocol.TROJAN to "Trojan",
+    Protocol.SHADOWSOCKS to "Shadowsocks",
+    Protocol.SOCKS to "SOCKS5",
+    Protocol.HTTP to "HTTP Proxy",
+    Protocol.WIREGUARD to "WireGuard",
+    Protocol.HYSTERIA to "Hysteria2",
+    Protocol.MASQUE to "MASQUE",
+    Protocol.AMNEZIAWG to "AmneziaWG",
+)
+
+/** Transport chips: RAW = plain TCP, the rest map 1:1 to the stored network name. */
+private val TRANSPORT_CHIPS = listOf(
+    "tcp" to "RAW",
+    "ws" to "WebSocket",
+    "grpc" to "gRPC",
+    "kcp" to "mKCP",
+    "httpupgrade" to "HTTP Upgrade",
+    "xhttp" to "XHTTP",
+    "xdrive" to "XDrive",
+)
+
+private val SLOWDNS_TYPES = listOf(
+    DnsTunnelProfile.ENGINE_DNSTT to "DNSTT",
+    DnsTunnelProfile.ENGINE_VAYDNS to "VayDNS",
+)
+
+/** Normalises a stored network name onto a transport chip; unknown values fall back
+ *  to RAW for display, the stored value itself is only replaced when a chip is tapped. */
+private fun transportChipOf(network: String): String = when (network.lowercase()) {
+    "ws" -> "ws"
+    "grpc" -> "grpc"
+    "kcp", "mkcp" -> "kcp"
+    "httpupgrade" -> "httpupgrade"
+    "xhttp", "splithttp" -> "xhttp"
+    "xdrive" -> "xdrive"
+    else -> "tcp"
+}
 
 @Composable
 fun ManualConfigSheet(
@@ -171,14 +221,76 @@ fun ManualConfigSheet(
     var bandwidthUp by remember { mutableStateOf(initial?.bandwidthUp ?: "") }
     var bandwidthDown by remember { mutableStateOf(initial?.bandwidthDown ?: "") }
     var runOnSingBox by remember { mutableStateOf(initial?.runOnSingBox ?: false) }
+    var advancedOpen by remember { mutableStateOf(false) }
+
+    // Method chips, derived from the stored server so existing profiles keep working:
+    // Payload is on when a payload template is stored, TLS is on when a TLS/REALITY
+    // security or an SNI is stored, SlowDNS is on when a usable SlowDNS method is stored.
+    // A chip turned off clears its fields on save, so a hidden value can never linger.
+    var payloadOn by remember { mutableStateOf(initial?.transport?.payload?.isNotBlank() == true) }
+    var tlsOn by remember {
+        mutableStateOf(
+            (initial?.tls?.security?.isNotEmpty() == true) || (initial?.tls?.sni?.isNotBlank() == true),
+        )
+    }
+    var slowDnsOn by remember { mutableStateOf(initial?.transport?.slowDns?.isUsable == true) }
+    var payload by remember { mutableStateOf(initial?.transport?.payload ?: "") }
+    var payloadProxyHost by remember { mutableStateOf(initial?.transport?.payloadProxyHost ?: "") }
+    var payloadProxyPort by remember { mutableStateOf(initial?.transport?.payloadProxyPort?.toString() ?: "") }
+    var payloadDelay by remember { mutableStateOf(initial?.transport?.payloadDelayMs?.toString() ?: "200") }
+    var sdnsType by remember {
+        mutableStateOf(initial?.transport?.slowDns?.engine ?: DnsTunnelProfile.ENGINE_DNSTT)
+    }
+    var sdnsDns by remember { mutableStateOf(initial?.transport?.slowDns?.dns ?: "") }
+    var sdnsNs by remember { mutableStateOf(initial?.transport?.slowDns?.ns ?: "") }
+    var sdnsKey by remember { mutableStateOf(initial?.transport?.slowDns?.publicKey ?: "") }
 
     val proxyProtocol = protocol == Protocol.SOCKS || protocol == Protocol.HTTP
     val tlsCapable = protocol.supportsTransport || proxyProtocol
     val canSingBox = protocol.sharedWithSingBox && !(protocol == Protocol.MASQUE && warp)
     val singBoxChosen = runOnSingBox && canSingBox
+    // The security the picker shows: a TLS chip with a blank stored security means TLS.
+    val displaySecurity = if (tlsOn && security.isBlank()) "tls" else security
 
     fun buildConfig(): ServerConfig {
         val masque = protocol == Protocol.MASQUE
+        val udpBased = protocol.isUdpBased
+        // The engine's HTTP payload shim is TCP-only, so a payload on a UDP-based
+        // protocol is dropped here instead of being saved as a dead value.
+        val effPayload = if (payloadOn && !udpBased) payload.trim().takeIf { it.isNotEmpty() } else null
+        val effPayloadProxyHost =
+            if (effPayload != null) payloadProxyHost.trim().takeIf { it.isNotEmpty() } else null
+        val effPayloadProxyPort =
+            if (effPayload != null && effPayloadProxyHost != null) {
+                payloadProxyPort.toIntOrNull()?.takeIf { it in 1..65535 }
+            } else {
+                null
+            }
+        val effPayloadDelay =
+            if (effPayload != null) payloadDelay.toIntOrNull()?.coerceIn(0, 60_000) else null
+        val effSlowDns = if (slowDnsOn) {
+            SlowDnsConfig(
+                type = sdnsType,
+                dns = sdnsDns.trim(),
+                ns = sdnsNs.trim(),
+                publicKey = sdnsKey.trim(),
+            )
+        } else {
+            null
+        }
+        val effSecurity = when {
+            masque || protocol == Protocol.HYSTERIA -> "tls"
+            proxyProtocol && security == "reality" -> ""
+            tlsOn -> security.ifBlank { "tls" }
+            else -> ""
+        }
+        // Hysteria and MASQUE keep their own SNI fields; every other protocol only
+        // keeps the SNI while its TLS chip is on.
+        val effSni = when {
+            masque || protocol == Protocol.HYSTERIA -> sni.ifBlank { null }
+            tlsOn -> sni.ifBlank { null }
+            else -> null
+        }
         return ServerConfig(
             protocol = protocol,
             remark = remark.ifBlank { address },
@@ -228,14 +340,15 @@ fun ManualConfigSheet(
                 kcpTti = kcpTti.toIntOrNull(),
                 headers = headers.takeIf { masque || protocol == Protocol.HTTP }?.ifBlank { null },
                 xdriveSettings = xdriveSettings.takeIf { !masque && network == "xdrive" }?.ifBlank { null },
+                payload = effPayload,
+                payloadProxyHost = effPayloadProxyHost,
+                payloadProxyPort = effPayloadProxyPort,
+                payloadDelayMs = effPayloadDelay,
+                slowDns = effSlowDns,
             ),
             tls = SecurityConfig(
-                security = when {
-                    masque || protocol == Protocol.HYSTERIA -> "tls"
-                    proxyProtocol && security == "reality" -> ""
-                    else -> security
-                },
-                sni = sni.ifBlank { null },
+                security = effSecurity,
+                sni = effSni,
                 alpn = alpn.ifBlank { null },
                 fingerprint = fingerprint.ifBlank { null },
                 publicKey = publicKey.ifBlank { null },
@@ -259,7 +372,10 @@ fun ManualConfigSheet(
                 Protocol.WIREGUARD, Protocol.AMNEZIAWG -> "51820"
                 else -> "443"
             }
-            if (protocol == Protocol.TROJAN && security.isBlank()) security = "tls"
+            if (protocol == Protocol.TROJAN && security.isBlank()) {
+                security = "tls"
+                tlsOn = true
+            }
         }
     }
 
@@ -282,23 +398,20 @@ fun ManualConfigSheet(
                 fontWeight = FontWeight.Bold,
             )
 
-            PickerField(
-                label = stringResource(Res.string.manual_protocol),
-                options = Protocol.entries.map { "x:" + it.name to it.label } +
-                    SingBoxKind.entries.map { "s:" + it.name to it.label + " · sing-box" },
-                selected = if (singBoxOnly) "s:" + singBoxDraft.kind.name else "x:" + protocol.name,
-                onSelect = { key ->
-                    if (key.startsWith("s:")) {
-                        singBoxOnly = true
-                        singBoxDraft.select(SingBoxKind.valueOf(key.removePrefix("s:")))
-                    } else {
-                        singBoxOnly = false
-                        protocol = Protocol.valueOf(key.removePrefix("x:"))
-                    }
-                },
-            )
-
             if (singBoxOnly) {
+                PickerField(
+                    label = stringResource(Res.string.v2ray_singbox_only),
+                    options = listOf("xray" to stringResource(Res.string.v2ray_back_to_v2ray)) +
+                        SingBoxKind.entries.map { it.name to it.label },
+                    selected = singBoxDraft.kind.name,
+                    onSelect = { key ->
+                        if (key == "xray") {
+                            singBoxOnly = false
+                        } else {
+                            singBoxDraft.select(SingBoxKind.valueOf(key))
+                        }
+                    },
+                )
                 SingBoxFields(singBoxDraft)
                 if (onEditJson != null) {
                     androidx.compose.material3.TextButton(onClick = onEditJson) {
@@ -316,19 +429,170 @@ fun ManualConfigSheet(
                 return@Column
             }
 
-            if (canSingBox) {
-                PickerField(
-                    label = stringResource(Res.string.manual_core),
-                    options = CORES,
-                    selected = runOnSingBox,
-                    onSelect = { runOnSingBox = it },
+            // Method chips (multi-select): each selected method's section appears below.
+            // Payload is TCP-only (the engine's shim cannot carry UDP), TLS only exists
+            // where the protocol has a TLS layer; SlowDNS dials any server.
+            SectionTitle(stringResource(Res.string.v2ray_method))
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!protocol.isUdpBased) {
+                    FilterChip(
+                        selected = payloadOn,
+                        onClick = { payloadOn = !payloadOn },
+                        label = { Text(stringResource(Res.string.ssh_method_payload)) },
+                    )
+                }
+                if (tlsCapable) {
+                    FilterChip(
+                        selected = tlsOn,
+                        onClick = { tlsOn = !tlsOn },
+                        label = { Text(stringResource(Res.string.ssh_method_tls)) },
+                    )
+                }
+                FilterChip(
+                    selected = slowDnsOn,
+                    onClick = { slowDnsOn = !slowDnsOn },
+                    label = { Text(stringResource(Res.string.v2ray_method_slowdns)) },
                 )
+            }
+
+            // Payload section — only when the Payload chip is on.
+            if (payloadOn && !protocol.isUdpBased) {
+                SectionTitle(stringResource(Res.string.v2ray_section_payload))
+                OutlinedTextField(
+                    value = payload,
+                    onValueChange = { payload = it },
+                    label = { Text(stringResource(Res.string.v2ray_payload)) },
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    stringResource(Res.string.v2ray_payload_tags),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Field(payloadProxyHost, { payloadProxyHost = it }, Res.string.v2ray_payload_proxy)
+                Text(
+                    stringResource(Res.string.v2ray_payload_proxy_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Field(
+                    payloadProxyPort,
+                    { payloadProxyPort = it.filter(Char::isDigit).take(5) },
+                    Res.string.ssh_proxy_port,
+                    number = true,
+                )
+                Field(
+                    payloadDelay,
+                    { payloadDelay = it.filter(Char::isDigit).take(5) },
+                    Res.string.ssh_payload_delay,
+                    number = true,
+                )
+                if (payload.isBlank()) {
+                    Text(
+                        stringResource(Res.string.v2ray_payload_required),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+
+            // TLS section — only when the TLS chip is on. This chip is the Security
+            // toggle: on, the SNI (bug host) and the TLS fields appear. There is no
+            // SNI-version control: the TLS stack fixes the version, it has no engine
+            // meaning here. Mux is a global Settings toggle, not a per-server field.
+            if (tlsOn && tlsCapable) {
+                SectionTitle(stringResource(Res.string.ssh_section_tls))
+                Field(sni, { sni = it }, Res.string.manual_sni)
+                Text(
+                    stringResource(Res.string.v2ray_tls_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                PickerField(
+                    label = stringResource(Res.string.manual_security),
+                    options = if (proxyProtocol) PROXY_SECURITIES else SECURITIES,
+                    selected = if (proxyProtocol && displaySecurity == "reality") "" else displaySecurity,
+                    onSelect = { security = it },
+                )
+                PickerField(
+                    label = stringResource(Res.string.manual_fingerprint),
+                    options = UTLS_FINGERPRINTS,
+                    selected = fingerprint,
+                    onSelect = { fingerprint = it },
+                )
+                if (displaySecurity == "tls") {
+                    PickerField(
+                        label = stringResource(Res.string.manual_alpn),
+                        options = ALPN_OPTIONS,
+                        selected = alpn,
+                        onSelect = { alpn = it },
+                    )
+                    Field(echConfigList, { echConfigList = it }, Res.string.manual_ech)
+                    Field(cipherSuites, { cipherSuites = it }, Res.string.manual_cipher_suites)
+                    Field(pinnedCert, { pinnedCert = it }, Res.string.manual_pinned_cert)
+                    Field(verifyCertName, { verifyCertName = it }, Res.string.manual_verify_cert_name)
+                    InsecureSwitch(allowInsecure, { allowInsecure = it }, sni.isBlank() && pinnedCert.isBlank() && !singBoxChosen)
+                } else if (displaySecurity == "reality") {
+                    Field(publicKey, { publicKey = it }, Res.string.manual_public_key)
+                    Field(shortId, { shortId = it }, Res.string.manual_short_id)
+                    Field(spiderX, { spiderX = it }, Res.string.manual_spider_x)
+                    Field(mldsa65Verify, { mldsa65Verify = it }, Res.string.manual_mldsa65_verify)
+                }
+            }
+
+            // SlowDNS section — only when the SlowDNS chip is on.
+            if (slowDnsOn) {
+                SectionTitle(stringResource(Res.string.v2ray_section_slowdns))
+                PickerField(
+                    label = stringResource(Res.string.dns_tunnel_engine),
+                    options = SLOWDNS_TYPES,
+                    selected = sdnsType,
+                    onSelect = { sdnsType = it },
+                )
+                Field(sdnsDns, { sdnsDns = it }, Res.string.dns_tunnel_resolver)
+                Field(sdnsNs, { sdnsNs = it }, Res.string.dns_tunnel_domain)
+                Field(sdnsKey, { sdnsKey = it }, Res.string.dns_tunnel_pubkey)
+                Text(
+                    stringResource(Res.string.v2ray_slowdns_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (sdnsNs.isBlank() || sdnsKey.isBlank()) {
+                    Text(
+                        stringResource(Res.string.v2ray_slowdns_required),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+
+            // Server section: protocol chips, then the address, then only the
+            // selected protocol's Account fields.
+            SectionTitle(stringResource(Res.string.v2ray_section_server))
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PROTOCOL_CHIPS.forEach { (value, label) ->
+                    FilterChip(
+                        selected = protocol == value,
+                        onClick = { protocol = value },
+                        label = { Text(label) },
+                    )
+                }
             }
 
             Field(remark, { remark = it }, Res.string.manual_remark)
             Field(address, { address = it }, Res.string.manual_address)
             Field(port, { port = it.filter(Char::isDigit).take(5) }, Res.string.manual_port, number = true)
 
+            SectionTitle(stringResource(Res.string.ssh_section_account))
             when (protocol) {
                 Protocol.VLESS -> {
                     Field(userId, { userId = it }, Res.string.manual_uuid)
@@ -477,19 +741,24 @@ fun ManualConfigSheet(
                 }
             }
 
+            // Transport section: one chip, only its fields show.
             if (protocol.supportsTransport) {
                 SectionTitle(stringResource(Res.string.manual_transport))
-                PickerField(
-                    label = stringResource(Res.string.manual_transport),
-                    options = NETWORKS.map { it to it.uppercase() },
-                    selected = network,
-                    onSelect = { network = it },
-                )
-                if (network != "tcp" && network != "kcp" && network != "xdrive") {
-                    Field(host, { host = it }, Res.string.manual_host)
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TRANSPORT_CHIPS.forEach { (value, label) ->
+                        FilterChip(
+                            selected = transportChipOf(network) == value,
+                            onClick = { network = value },
+                            label = { Text(label) },
+                        )
+                    }
                 }
 
-                when (network) {
+                when (transportChipOf(network)) {
                     "tcp" -> {
                         PickerField(
                             label = stringResource(Res.string.manual_header_type),
@@ -504,7 +773,7 @@ fun ManualConfigSheet(
                         }
                     }
 
-                    "kcp", "mkcp" -> {
+                    "kcp" -> {
                         PickerField(
                             label = stringResource(Res.string.manual_header_type),
                             options = KCP_HEADER_TYPES.map { it to it },
@@ -517,7 +786,14 @@ fun ManualConfigSheet(
                         Field(kcpMtu, { kcpMtu = it }, Res.string.manual_kcp_mtu)
                         Field(kcpTti, { kcpTti = it }, Res.string.manual_kcp_tti)
                     }
-                    "ws", "httpupgrade" -> Field(path, { path = it }, Res.string.manual_path)
+                    "ws" -> {
+                        Field(path, { path = it }, Res.string.manual_path, hintRes = Res.string.v2ray_ws_path_hint)
+                        Field(host, { host = it }, Res.string.manual_host, hintRes = Res.string.v2ray_ws_host_hint)
+                    }
+                    "httpupgrade" -> {
+                        Field(path, { path = it }, Res.string.manual_path)
+                        Field(host, { host = it }, Res.string.manual_host)
+                    }
                     "xhttp" -> {
                         Field(path, { path = it }, Res.string.manual_path)
                         PickerField(
@@ -527,6 +803,7 @@ fun ManualConfigSheet(
                             onSelect = { streamMode = it },
                         )
                         Field(xhttpExtra, { xhttpExtra = it }, Res.string.manual_xhttp_extra)
+                        Field(host, { host = it }, Res.string.manual_host)
                     }
                     "xdrive" -> {
                         Text(
@@ -551,59 +828,55 @@ fun ManualConfigSheet(
                             selected = streamMode.ifBlank { "gun" },
                             onSelect = { streamMode = it },
                         )
+                        Field(host, { host = it }, Res.string.manual_host)
                     }
                 }
-
             }
-            if (tlsCapable) {
-                SectionTitle(stringResource(Res.string.manual_security))
-                PickerField(
-                    label = stringResource(Res.string.manual_security),
-                    options = if (proxyProtocol) PROXY_SECURITIES else SECURITIES,
-                    selected = if (proxyProtocol && security == "reality") "" else security,
-                    onSelect = { security = it },
+
+            // Advanced section: core picker (default Xray), finalmask, and the
+            // sing-box-only protocols that have no V2Ray chip.
+            TextButton(onClick = { advancedOpen = !advancedOpen }) {
+                Text(stringResource(Res.string.v2ray_section_advanced))
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    painterResource(
+                        if (advancedOpen) Res.drawable.ic_keyboard_arrow_down
+                        else Res.drawable.ic_chevron_right,
+                    ),
+                    contentDescription = null,
                 )
             }
-            if (tlsCapable && security.isNotEmpty() && !(proxyProtocol && security == "reality")) {
-                Field(sni, { sni = it }, Res.string.manual_sni)
-
-                PickerField(
-                    label = stringResource(Res.string.manual_fingerprint),
-                    options = UTLS_FINGERPRINTS,
-                    selected = fingerprint,
-                    onSelect = { fingerprint = it },
-                )
-                if (security == "tls") {
+            if (advancedOpen) {
+                if (canSingBox) {
                     PickerField(
-                        label = stringResource(Res.string.manual_alpn),
-                        options = ALPN_OPTIONS,
-                        selected = alpn,
-                        onSelect = { alpn = it },
+                        label = stringResource(Res.string.manual_core),
+                        options = CORES,
+                        selected = runOnSingBox,
+                        onSelect = { runOnSingBox = it },
                     )
-                    Field(echConfigList, { echConfigList = it }, Res.string.manual_ech)
-
-                    Field(cipherSuites, { cipherSuites = it }, Res.string.manual_cipher_suites)
-
-                    Field(pinnedCert, { pinnedCert = it }, Res.string.manual_pinned_cert)
-                    Field(verifyCertName, { verifyCertName = it }, Res.string.manual_verify_cert_name)
-                    InsecureSwitch(allowInsecure, { allowInsecure = it }, sni.isBlank() && pinnedCert.isBlank() && !singBoxChosen)
-                } else {
-                    Field(publicKey, { publicKey = it }, Res.string.manual_public_key)
-                    Field(shortId, { shortId = it }, Res.string.manual_short_id)
-                    Field(spiderX, { spiderX = it }, Res.string.manual_spider_x)
-
-                    Field(mldsa65Verify, { mldsa65Verify = it }, Res.string.manual_mldsa65_verify)
                 }
+                OutlinedTextField(
+                    value = finalMask,
+                    onValueChange = { finalMask = it },
+                    label = { Text(stringResource(Res.string.manual_final_mask)) },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                PickerField(
+                    label = stringResource(Res.string.v2ray_singbox_only),
+                    options = listOf("" to "—") + SingBoxKind.entries.map { it.name to it.label },
+                    selected = "",
+                    onSelect = { key ->
+                        if (key.isNotEmpty()) {
+                            singBoxDraft.select(SingBoxKind.valueOf(key))
+                            singBoxOnly = true
+                        }
+                    },
+                )
             }
 
-            OutlinedTextField(
-                value = finalMask,
-                onValueChange = { finalMask = it },
-                label = { Text(stringResource(Res.string.manual_final_mask)) },
-                minLines = 2,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
+            val payloadOk = !payloadOn || protocol.isUdpBased || payload.isNotBlank()
+            val slowDnsOk = !slowDnsOn || (sdnsNs.isNotBlank() && sdnsKey.isNotBlank())
             val problems = if (singBoxChosen) SingBoxConvert.problems(buildConfig()) else emptyList()
             if (problems.isNotEmpty()) {
                 Text(
@@ -626,7 +899,7 @@ fun ManualConfigSheet(
                     val config = buildConfig()
                     onSave(ShareLink.build(config))
                 },
-                enabled = problems.isEmpty() && address.isNotBlank() && when (protocol) {
+                enabled = problems.isEmpty() && payloadOk && slowDnsOk && address.isNotBlank() && when (protocol) {
                     Protocol.SOCKS, Protocol.HTTP -> true
                     Protocol.WIREGUARD, Protocol.AMNEZIAWG ->
                         secretKey.isNotBlank() && peerPublicKey.isNotBlank()
@@ -715,14 +988,25 @@ private fun Field(
     onValueChange: (String) -> Unit,
     labelRes: StringResource,
     number: Boolean = false,
+    hintRes: StringResource? = null,
 ) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(stringResource(labelRes)) },
-        singleLine = true,
-        keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Number)
-        else KeyboardOptions.Default,
-        modifier = Modifier.fillMaxWidth(),
-    )
+    Column {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(stringResource(labelRes)) },
+            singleLine = true,
+            keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Number)
+            else KeyboardOptions.Default,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (hintRes != null) {
+            Text(
+                stringResource(hintRes),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+            )
+        }
+    }
 }

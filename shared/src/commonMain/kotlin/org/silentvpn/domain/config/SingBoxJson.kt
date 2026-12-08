@@ -33,6 +33,96 @@ object SingBoxJson {
 
     const val OPENVPN_TYPE = "openvpn-client"
 
+    /** Tag of the loopback SOCKS outbound that [withDetour] adds (payload shim or SlowDNS tunnel). */
+    const val PAYLOAD_SHIM_TAG = "payload-shim"
+
+    private val UDP_OUTBOUND_TYPES = setOf("tuic", "hysteria", "hysteria2")
+
+    /**
+     * Generic detour injection, used for the HTTP payload shim and for SlowDNS on sing-box
+     * fragments (including openvpn-client endpoints) and on full sing-box configs.
+     *
+     * Every outbound/endpoint in [json] that dials a remote server over TCP gets
+     * `"detour": [detourTag]`, and a SOCKS outbound with that tag is appended, pointing at
+     * 127.0.0.1:[socksPort]. Entries that already have a detour are left alone (their chain's
+     * final hop is the one that dials the network and gets the detour instead), and entries
+     * that cannot go through a TCP SOCKS detour are skipped: UDP-only outbounds (tuic,
+     * hysteria), the tor outbound, non-dialing outbounds (direct/block/dns/selector/urltest),
+     * WireGuard/tailscale endpoints, and openvpn endpoints on UDP (they would need UDP
+     * ASSOCIATE, which the shim does not implement). The transform is idempotent: calling it
+     * twice adds no second shim outbound. Input that is not a JSON object, or has no dialing
+     * entry, is returned unchanged.
+     */
+    fun withDetour(json: String, socksPort: Int, detourTag: String = PAYLOAD_SHIM_TAG): String {
+        val root = parse(json) as? JsonObject ?: return json
+        val outArray = root["outbounds"] as? JsonArray
+        val endArray = root["endpoints"] as? JsonArray
+        val bare = outArray == null && endArray == null && root.type() != null
+        var injected = false
+        fun transformOut(element: JsonElement): JsonElement {
+            val entry = element as? JsonObject ?: return element
+            if (!outboundDialsTcp(entry) || entry.string("detour") != null) return entry
+            injected = true
+            return JsonObject(entry + ("detour" to JsonPrimitive(detourTag)))
+        }
+        fun transformEnd(element: JsonElement): JsonElement {
+            val entry = element as? JsonObject ?: return element
+            if (!endpointDialsTcp(entry) || entry.string("detour") != null) return entry
+            injected = true
+            return JsonObject(entry + ("detour" to JsonPrimitive(detourTag)))
+        }
+        val newOutbounds: JsonArray? = when {
+            outArray != null -> JsonArray(outArray.map(::transformOut))
+            bare && root.type() !in ENDPOINT_TYPES -> JsonArray(listOf(transformOut(root)))
+            else -> null
+        }
+        val newEndpoints: JsonArray? = when {
+            endArray != null -> JsonArray(endArray.map(::transformEnd))
+            bare && root.type() in ENDPOINT_TYPES -> JsonArray(listOf(transformEnd(root)))
+            else -> null
+        }
+        if (!injected) return json
+        val base = newOutbounds ?: JsonArray(emptyList())
+        val finalOutbounds =
+            if (base.any { (it as? JsonObject)?.tag() == detourTag }) base
+            else JsonArray(base + shimOutbound(detourTag, socksPort))
+        return encode(JsonObject(buildMap {
+            if (bare) {
+                if (newEndpoints != null) put("endpoints", newEndpoints)
+                put("outbounds", finalOutbounds)
+            } else {
+                putAll(root)
+                put("outbounds", finalOutbounds)
+                if (newEndpoints != null) put("endpoints", newEndpoints)
+            }
+        }))
+    }
+
+    private fun outboundDialsTcp(entry: JsonObject): Boolean {
+        val type = entry.type() ?: return false
+        if (type in NON_SERVER_OUTBOUND_TYPES || type in UDP_OUTBOUND_TYPES || type == "tor") return false
+        if (type in ENDPOINT_TYPES) return false
+        return type in PROXY_OUTBOUND_TYPES
+    }
+
+    private fun endpointDialsTcp(entry: JsonObject): Boolean {
+        val type = entry.type() ?: return false
+        if (type == "wireguard" || type == "tailscale") return false
+        if (type == OPENVPN_TYPE || type == "openvpn") {
+            // sing-box openvpn defaults to UDP; only detour an explicit TCP endpoint.
+            return entry.string("network")?.lowercase() == "tcp"
+        }
+        return type == "openconnect"
+    }
+
+    private fun shimOutbound(detourTag: String, socksPort: Int) = buildJsonObject {
+        put("type", "socks")
+        put("tag", detourTag)
+        put("server", "127.0.0.1")
+        put("server_port", socksPort)
+        put("version", "5")
+    }
+
     val ENDPOINT_TYPES = setOf(
         "wireguard", "tailscale", OPENVPN_TYPE, "openconnect",
 

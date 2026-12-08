@@ -670,6 +670,7 @@
     <string name="engine_failed_dnstunnel">DNS tunnel failed to start</string>
     <string name="engine_failed_ssh_over_dns">SSH over DNS failed to connect</string>
     <string name="engine_failed_snispoof">SNI spoof failed to start</string>
+    <string name="engine_failed_payload_shim">Payload shim failed to start</string>
     <string name="engine_failed_tunnel">The tunnel failed to start</string>
     <string name="engine_singbox_failed">sing-box failed to start</string>
     <string name="engine_missing_config">The configuration is missing</string>

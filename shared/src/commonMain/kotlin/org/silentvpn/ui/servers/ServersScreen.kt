@@ -342,6 +342,7 @@ fun ServersScreen(
     var showDnsTunnel by remember { mutableStateOf(false) }
     var showMasterDns by remember { mutableStateOf(false) }
     var showOpenConnect by remember { mutableStateOf(false) }
+    var showOpenVpn by remember { mutableStateOf(false) }
     var showIkev2 by remember { mutableStateOf(false) }
     var showSsh by remember { mutableStateOf(false) }
     var showSniSpoof by remember { mutableStateOf(false) }
@@ -1275,6 +1276,7 @@ fun ServersScreen(
             onDnsTunnel = { openForm { showDnsTunnel = true } },
             onMasterDns = { openForm { showMasterDns = true } },
             onOpenConnect = { openForm { showOpenConnect = true } },
+            onOpenVpn = { openForm { showOpenVpn = true } },
             onIkev2 = { openForm { showIkev2 = true } },
             onTor = {
                 showAddSheet = false
@@ -1346,6 +1348,18 @@ fun ServersScreen(
                 showOpenConnect = false
                 repository.addOpenConnect(settings, name)
                 onServerActivated()
+            },
+        )
+    }
+
+    if (showOpenVpn) {
+        OpenVpnSheet(
+            onDismiss = { showOpenVpn = false },
+            onSave = { name, text, username, password, dialLink ->
+                showOpenVpn = false
+                repository.addOvpn(text, name = name, username = username, password = password, dialLink = dialLink)
+                    .onSuccess { onServerActivated() }
+                    .onFailure { toastImportFailure(it) }
             },
         )
     }
@@ -1485,7 +1499,35 @@ fun ServersScreen(
 
     editTarget?.let { target ->
         val singBoxFormLink = remember(target.id, editAsJson) { if (editAsJson) null else singBoxFormLinkOf(target) }
+        // OpenVPN profiles the form can represent open in the form; anything else
+        // (static-key mode, an exotic directive) falls through to the raw JSON
+        // editor below, so an edit can never silently drop its TLS material.
+        val ovpnInitial = remember(target.id, editAsJson) {
+            if (editAsJson) null else openVpnInitialOf(target)
+        }
         when {
+            ovpnInitial != null -> {
+                OpenVpnSheet(
+                    initial = ovpnInitial,
+                    onDismiss = { editTarget = null },
+                    onSave = { name, text, username, password, dialLink ->
+                        repository.addOvpn(
+                            text,
+                            name = name,
+                            username = username,
+                            password = password,
+                            id = target.id,
+                            dialLink = dialLink,
+                        ).onSuccess {
+                            toastRes(Res.string.saved)
+                            editTarget = null
+                        }.onFailure {
+                            toastImportFailure(it)
+                            editTarget = null
+                        }
+                    },
+                )
+            }
             singBoxFormLink != null -> {
                 ManualConfigSheet(
                     initialSingBoxLink = singBoxFormLink,
@@ -1510,7 +1552,7 @@ fun ServersScreen(
                     },
                 )
             }
-            target.isSingBox && target.standardLink == null || target.isSingBoxConfig -> {
+            target.isSingBox && (target.standardLink == null || target.isOpenVpn) || target.isSingBoxConfig -> {
                 val source = target.source
                 RawJsonSheet(
                     title = stringResource(Res.string.singbox_json_title),
@@ -2152,6 +2194,7 @@ private fun AddServerSheet(
     onDnsTunnel: () -> Unit,
     onMasterDns: () -> Unit,
     onOpenConnect: () -> Unit,
+    onOpenVpn: () -> Unit,
     onIkev2: () -> Unit,
     onTor: () -> Unit,
     onSsh: () -> Unit,
@@ -2187,9 +2230,10 @@ private fun AddServerSheet(
             Option(Res.drawable.ic_dns, Res.string.dns_tunnel_add_title, onDnsTunnel)
             Option(Res.drawable.ic_public, Res.string.master_dns_add_title, onMasterDns)
             OptionGroup(Res.string.add_group_vpn)
-            Option(Res.drawable.ic_edit, Res.string.servers_add_manual, onManual)
+            Option(Res.drawable.ic_edit, Res.string.v2ray_add_title, onManual)
             Option(Res.drawable.ic_tune, Res.string.custom_json_title, onCustom)
             Option(Res.drawable.ic_lock, Res.string.openconnect_add_title, onOpenConnect)
+            Option(Res.drawable.ic_fill_vpn_key, Res.string.ovpn_add_title, onOpenVpn)
         }
     }
 }

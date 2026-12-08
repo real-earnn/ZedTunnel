@@ -1,5 +1,7 @@
 package org.silentvpn.domain.config
 
+import kotlinx.serialization.Serializable
+
 const val DEFAULT_WIREGUARD_MTU = 1280
 
 enum class Protocol(val id: String, val label: String) {
@@ -70,7 +72,45 @@ data class TransportConfig(
     val headers: String? = null,
 
     val xdriveSettings: String? = null,
+
+    /**
+     * Custom HTTP payload sent to [payloadProxyHost]:[payloadProxyPort] (or to the server itself
+     * when the proxy host is blank = direct mode) before the engine's traffic starts. The
+     * template renders [host]/[port]/[host_port]/[method]/[protocol]/[crlf]/[cr]/[lf]/[split]
+     * exactly like the SSH payload (see PayloadText). Only TCP-dialing servers use it; UDP-based
+     * protocols (WireGuard, Hysteria, MASQUE, KCP) ignore it because the shim cannot carry UDP.
+     */
+    val payload: String? = null,
+    val payloadProxyHost: String? = null,
+    val payloadProxyPort: Int? = null,
+    val payloadDelayMs: Int? = null,
+
+    /**
+     * SlowDNS method: when set, the server is dialed through a DNS tunnel (dnstt/vaydns) whose
+     * SOCKS port the engine uses as its dialer. [type] is the tunnel engine ("dnstt" or
+     * "vaydns"), [dns] the resolver(s), [ns] the nameserver domain, [publicKey] the tunnel key.
+     */
+    val slowDns: SlowDnsConfig? = null,
 )
+
+/** SlowDNS method carried on [TransportConfig]: dial the server through a DNS tunnel. */
+@Serializable
+data class SlowDnsConfig(
+    val type: String = DnsTunnelProfile.ENGINE_DNSTT,
+    val dns: String = "",
+    val ns: String = "",
+    val publicKey: String = "",
+) {
+    /** Normalised engine: anything that is not vaydns runs as dnstt. */
+    val engine: String get() = if (type.trim().lowercase() == DnsTunnelProfile.ENGINE_VAYDNS) {
+        DnsTunnelProfile.ENGINE_VAYDNS
+    } else {
+        DnsTunnelProfile.ENGINE_DNSTT
+    }
+
+    /** A SlowDNS method is usable only when the tunnel has a domain and a key. */
+    val isUsable: Boolean get() = ns.isNotBlank() && publicKey.isNotBlank()
+}
 
 data class SecurityConfig(
     val security: String = "",

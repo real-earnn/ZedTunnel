@@ -18,6 +18,12 @@ fun AppSettings.toBuildOptions(
     resolvedServerHosts: Map<String, List<String>> = emptyMap(),
 
     networkType: String? = null,
+
+    /** Loopback SOCKS port of the HTTP payload shim (see XrayJsonBuilder.BuildOptions). */
+    payloadShimPort: Int? = null,
+
+    /** Loopback SOCKS port the entry outbound dials through (SlowDNS tunnel). */
+    dialerSocksPort: Int? = null,
 ): XrayJsonBuilder.BuildOptions = XrayJsonBuilder.BuildOptions(
     singBox = singBoxTuning(),
     logLevel = logLevel.value,
@@ -59,6 +65,8 @@ fun AppSettings.toBuildOptions(
     outboundDomainResolve = outboundDomainResolve.value,
     resolvedServerHosts = resolvedServerHosts,
     useSystemCa = useSystemCa,
+    payloadShimPort = payloadShimPort,
+    dialerSocksPort = dialerSocksPort,
 )
 
 val AppSettings.effectiveLanSocksPort: Int get() = LocalPorts.lanSocksPort(socksPort)
