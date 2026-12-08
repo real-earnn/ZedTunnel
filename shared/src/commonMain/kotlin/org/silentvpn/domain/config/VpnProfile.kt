@@ -326,7 +326,7 @@ data class VpnProfile(
          * parse to a runnable sing-box server keep the stored fragment.
          */
         private fun freshSingBoxFragment(src: ProfileSource.SingBox): String {
-            val link = src.link?.trim().takeIf { it.isNotEmpty() } ?: return src.json
+            val link = src.link?.trim()?.takeIf { it.isNotEmpty() } ?: return src.json
             return runCatching {
                 if (SingBoxLinks.handles(link)) {
                     SingBoxLinks.parse(link).fragment

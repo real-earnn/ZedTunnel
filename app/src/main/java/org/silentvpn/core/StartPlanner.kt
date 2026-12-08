@@ -125,7 +125,7 @@ class StartPlanner(context: Context) {
      */
     private fun payloadSpecOf(server: ServerConfig?, viaSlowDns: Boolean): HttpPayloadShim.Spec? {
         val s = server ?: return null
-        val template = s.transport.payload?.trim().takeIf { it.isNotEmpty() } ?: return null
+        val template = s.transport.payload?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         if (s.protocol.isUdpBased) return null
         if (s.transport.network.lowercase() in UDP_TRANSPORTS) return null
         val proxyHost = s.transport.payloadProxyHost?.trim().orEmpty()
