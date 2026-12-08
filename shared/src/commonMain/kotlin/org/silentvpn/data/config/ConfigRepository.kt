@@ -57,6 +57,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
 
 class ProxyChainMemberMissingException(val missing: List<String>) :
     Exception("Proxy chain is missing ${missing.size} member(s): ${missing.joinToString(", ")}")
@@ -1414,21 +1416,56 @@ class ConfigRepository(private val store: KeyValueStore) {
     /**
      * Build the publishable online-list entry for a locally created profile,
      * or null when the profile cannot be published (no shareable form, e.g.
-     * Tor / sealed / managed-tunnel profiles). SSH profiles publish as a
-     * full "ssh" entry (payload + SNI preserved); everything else with a
-     * share link publishes as a "link" entry.
+     * Tor / sealed / managed-tunnel profiles).
+     *
+     * v2 format: the WHOLE profile as JSON (kind + profile), so the backend
+     * stores it and the app rebuilds the exact same profile on sync
+     * (payload, TLS/SNI, transport, everything intact) — no lossy share-link
+     * conversion. Proxy/cross chains keep the legacy link form
+     * (silentvpn:// with members), because a chain alone would dangle
+     * without its member profiles.
      */
     fun publishEntryOf(profile: VpnProfile): SilentServerEntry? {
         val id = profile.name.lowercase()
             .map { if (it.isLetterOrDigit()) it else '-' }
             .joinToString("").trim('-')
             .takeIf { it.isNotBlank() } ?: "server"
-        profile.sshSettings()?.let { ssh ->
-            return SilentServerEntry(id = id, name = profile.name, type = "ssh", ssh = ssh)
+        val source = profile.source
+        if (source is ProfileSource.Sealed || source is ProfileSource.AutoSelect) return null
+        if (source is ProfileSource.ProxyChain || source is ProfileSource.CrossChain) {
+            val link = runCatching { shareLinkOf(profile) }.getOrNull()
+                ?.takeIf { it.isNotBlank() } ?: return null
+            return SilentServerEntry(id = id, name = profile.name, type = "link", link = link)
         }
-        val link = runCatching { shareLinkOf(profile) }.getOrNull()
-            ?.takeIf { it.isNotBlank() } ?: return null
-        return SilentServerEntry(id = id, name = profile.name, type = "link", link = link)
+        val kind = when (source) {
+            is ProfileSource.Ssh -> "ssh"
+            is ProfileSource.DnsTunnel -> "dns-tunnel"
+            is ProfileSource.MasterDns -> "master-dns"
+            is ProfileSource.OpenConnect -> "openconnect"
+            is ProfileSource.Ikev2 -> "ikev2"
+            is ProfileSource.Tor -> "tor"
+            is ProfileSource.Psiphon -> "psiphon"
+            is ProfileSource.SniSpoof -> "sni-spoof"
+            else -> when (val p = profile.protocol.lowercase()) {
+                "vless", "vmess", "trojan", "shadowsocks", "ss", "socks", "socks5",
+                "http", "https", "hysteria", "hysteria2", "wireguard", "amneziawg",
+                "masque", "warp", "tuic", "anytls", "naive", "snell", "openvpn" -> p
+                else -> "custom"
+            }
+        }
+        // Normalize volatile fields out of the published copy; the entry's
+        // id and name are authoritative and are re-applied on import.
+        val clean = profile.copy(
+            id = "published",
+            subscriptionId = "",
+            lastPingMs = null,
+            countryCode = null,
+            bytesDown = 0,
+            bytesUp = 0,
+        )
+        val profileJson = runCatching { json.encodeToJsonElement(clean) as JsonObject }.getOrNull()
+            ?: return null
+        return SilentServerEntry(id = id, name = profile.name, type = kind, kind = kind, profile = profileJson)
     }
 
     /**
@@ -1462,6 +1499,17 @@ class ConfigRepository(private val store: KeyValueStore) {
 
     private fun buildSilentServerProfile(entry: SilentServerEntry): VpnProfile? =
         runCatching {
+            // v2 full-profile entry: decode the exact profile the publisher
+            // sent (payload, TLS/SNI, transport — everything intact). The
+            // entry's name is authoritative and is re-applied on import.
+            entry.profile?.let { obj ->
+                val decoded = json.decodeFromJsonElement<VpnProfile>(obj)
+                return@runCatching decoded.copy(
+                    id = "silent-tmp",
+                    addedAt = currentTimeMillis(),
+                    name = entry.name,
+                )
+            }
             when (entry.type.lowercase()) {
                 "ssh" -> {
                     val ssh = entry.ssh ?: return@runCatching null

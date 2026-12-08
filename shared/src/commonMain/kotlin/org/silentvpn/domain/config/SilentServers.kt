@@ -1,6 +1,7 @@
 package org.silentvpn.domain.config
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
 /**
  * Silent VPN's online server list.
@@ -43,8 +44,21 @@ data class SilentServerList(
 data class SilentServerEntry(
     val id: String,
     val name: String,
-    /** "ssh" for a full SSH+payload profile, "link" for any share link. */
+    /**
+     * Legacy shape: "ssh" for a full SSH+payload profile, "link" for any
+     * share link. v2 entries set this to the profile kind too (e.g. "http",
+     * "openvpn"); old builds treat an unknown type as unimportable and skip it.
+     */
     val type: String = "ssh",
     val ssh: SshProfile? = null,
     val link: String? = null,
+    /**
+     * v2 full-profile publish: the profile kind (ssh, vless, http, openvpn,
+     * … — see backend KIND_ALLOWLIST) and the COMPLETE profile JSON.
+     * The backend stores the profile as-is and the app rebuilds the exact
+     * same profile on sync (payload, TLS/SNI, transport — everything intact),
+     * so no share-link conversion can lose or misclassify a profile.
+     */
+    val kind: String? = null,
+    val profile: JsonObject? = null,
 )
